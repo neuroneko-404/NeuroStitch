@@ -1,0 +1,161 @@
+using System.Diagnostics;
+using System.Threading.Tasks;
+using Dalamud.Interface.Textures;
+using Dalamud.Interface.Textures.TextureWraps;
+using Dalamud.Plugin.Services;
+using NeuroBoneEditor.Features;
+
+namespace NeuroBoneEditor.UI.Windows.Controls;
+
+/// <summary>
+/// A picture of a character in a pose, for the bone editor. It is drawn in the background, because the game waits
+/// for everything a window does itself. The window shows the last picture until the next one is done.
+/// </summary>
+/// <typeparam name="TMarks">What belongs to a picture, such as where its dots are. They have to be drawn with the picture they were made for, or they slide over it.</typeparam>
+public sealed class PosedPicture<TMarks>(string name) : IDisposable where TMarks : class
+{
+    /// <summary>Everything a picture is made of. Nothing in here may change afterwards.</summary>
+    /// <param name="Skins">How far each bone moved the skin on it.</param>
+    /// <param name="View">Turns places on the character into pixels.</param>
+    public sealed record Scene(List<ViewerModelPart> Parts, Dictionary<string, Matrix4x4> Skins, Matrix4x4 View, int Width, int Height, ViewerPartsMenu.Choice Choice, int Look, TMarks Marks);
+
+    private sealed class Canvas
+    {
+        public readonly MeshRasterizer Rasterizer = new();
+        public IDalamudTextureWrap? Image;
+        public TMarks? Marks;
+    }
+
+    /// <summary>One picture for every frame up to this many a second. More are not seen, and only take power from the game.</summary>
+    private const int MaxPictures = 100;
+
+    // The window only touches the first one, the background only the second.
+    private Canvas _shown = new();
+    private Canvas _next = new();
+    private Task? _drawing;
+    private bool _forget;
+    private int _askedKey;
+    private long _askedAt;
+    private long _usedAt;
+
+    // Used in the background only.
+    private readonly List<(Vector3[], int[])> _drawn = new();
+    private readonly List<ViewerModelPart> _looks = new();
+    private readonly List<Vector3> _tints = new();
+
+    /// <summary>What belongs to the picture that is shown now. Null while there is none.</summary>
+    public TMarks? Marks
+        => _shown.Image == null ? null : _shown.Marks;
+
+    /// <summary>Takes over the new picture if it is done, and starts the next one if something changed. Call it on every frame. Throws what went wrong while drawing.</summary>
+    /// <param name="key">Changes with everything in the scene.</param>
+    /// <param name="scene">Only called when a new picture is started.</param>
+    public void Update(ITextureProvider textures, int key, Func<Scene> scene)
+    {
+        // Not looked at for a while: the old picture would flash up for a moment.
+        var now = Environment.TickCount64;
+        if (now - _usedAt > 500)
+            Forget();
+        _usedAt = now;
+
+        if (_drawing is { IsCompleted: true } done)
+        {
+            _drawing = null;
+            done.GetAwaiter().GetResult();
+            (_shown, _next) = (_next, _shown);
+            Clear(_next);
+            if (_forget)
+                Clear(_shown);
+            _forget = false;
+        }
+
+        if (_drawing != null || _shown.Image != null && key == _askedKey || _askedAt != 0 && Stopwatch.GetElapsedTime(_askedAt).TotalSeconds < 1d / MaxPictures)
+            return;
+
+        var (wanted, canvas) = (scene(), _next);
+        (_askedKey, _askedAt) = (key, Stopwatch.GetTimestamp());
+        _drawing = Task.Run(() => Draw(textures, wanted, canvas));
+    }
+
+    public void Show(Vector2 min)
+    {
+        if (_shown.Image is { } image)
+            Im.Window.DrawList.Image(image.Id, min, min + new Vector2(_shown.Rasterizer.Width, _shown.Rasterizer.Height));
+    }
+
+    /// <summary>Lets go of everything, for when nobody looks at it.</summary>
+    /// <returns>False while a picture is still being drawn.</returns>
+    public bool Release()
+    {
+        if (_drawing is { IsCompleted: false })
+            return false;
+
+        _drawing = null;
+        Clear(_shown);
+        Clear(_next);
+        (_shown, _next, _forget) = (new Canvas(), new Canvas(), false);
+        _drawn.Clear();
+        _looks.Clear();
+        _tints.Clear();
+        return true;
+    }
+
+    private void Forget()
+    {
+        Clear(_shown);
+        _forget = _drawing != null;
+    }
+
+    private static void Clear(Canvas canvas)
+    {
+        canvas.Image?.Dispose();
+        canvas.Image = null;
+    }
+
+    private void Draw(ITextureProvider textures, Scene scene, Canvas canvas)
+    {
+        _drawn.Clear();
+        _looks.Clear();
+        _tints.Clear();
+        foreach (var part in scene.Parts)
+        {
+            var palette = new Matrix4x4[part.BoneNames.Length];
+            var available = new bool[palette.Length];
+            for (var i = 0; i < palette.Length; i++)
+            {
+                available[i] = scene.Skins.TryGetValue(part.BoneNames[i], out var skin);
+                palette[i] = skin * scene.View;
+            }
+
+            var fallback = (scene.Skins.TryGetValue(part.Group is "Face" or "Hair" or "Ear" ? "j_kao" : "j_kosi", out var main) ? main : Matrix4x4.Identity) * scene.View;
+            if (part.Screen.Length != part.Positions.Length)
+                part.Screen = new Vector3[part.Positions.Length];
+            Parallel.For(0, (part.Positions.Length + 2047) / 2048, block =>
+            {
+                for (var v = block * 2048; v < Math.Min(part.Positions.Length, (block + 1) * 2048); v++)
+                    part.Screen[v] = part.Skin(v, palette, available, fallback);
+            });
+            scene.Choice.AddTo(part, _drawn, _looks, _tints, scene.Look);
+        }
+
+        Parallel.ForEach(_looks.Distinct(), part => part.UpdateShades());
+        canvas.Rasterizer.Render(scene.Width, scene.Height, _drawn, null, _looks, _tints, scene.Look > 0);
+        canvas.Image = textures.CreateFromRaw(RawImageSpecification.Rgba32(scene.Width, scene.Height), canvas.Rasterizer.Pixels, name);
+        canvas.Marks = scene.Marks;
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            _drawing?.Wait(3000);
+        }
+        catch (Exception)
+        {
+            // It does not matter any more.
+        }
+
+        Clear(_shown);
+        Clear(_next);
+    }
+}

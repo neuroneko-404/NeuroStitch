@@ -1,0 +1,18 @@
+[submodule "submodules/ECommonsLite"]
+	path = submodules/ECommonsLite
+	url = https://github.com/Aether-Tools/ECommonsLite.git
+[submodule "submodules/Glamourer.Api"]
+	path = submodules/Glamourer.Api
+	url = https://github.com/Ottermandias/Glamourer.Api
+[submodule "submodules/Luna"]
+	path = submodules/Luna
+	url = https://github.com/Ottermandias/Luna.git
+[submodule "submodules/Penumbra.Api"]
+	path = submodules/Penumbra.Api
+	url = https://github.com/Ottermandias/Penumbra.Api.git
+[submodule "submodules/Penumbra.GameData"]
+	path = submodules/Penumbra.GameData
+	url = https://github.com/Ottermandias/Penumbra.GameData
+[submodule "submodules/Penumbra.String"]
+	path = submodules/Penumbra.String
+	url = https://github.com/Ottermandias/Penumbra.String.git
