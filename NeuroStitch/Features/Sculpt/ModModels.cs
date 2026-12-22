@@ -48,7 +48,8 @@ public sealed partial class ModModels
         var groups = meta["Groups"] is JArray list
             ? list.OfType<JObject>()
             : Directory.EnumerateFiles(folder, "group_*.json").OrderBy(f => f, StringComparer.OrdinalIgnoreCase).Select(ReadGroup).OfType<JObject>();
-        foreach (var group in groups)
+        // Penumbra leaves out a group with a name that is there already.
+        foreach (var group in groups.DistinctBy(g => (string?)g["Name"] ?? string.Empty))
         {
             var options = (group["Options"] as JArray)?.OfType<JObject>().Select(o => new Choice((string?)o["Name"] ?? string.Empty, Number(o["Priority"]), o)).ToList() ?? [];
             _groups.Add(new Group((string?)group["Name"] ?? string.Empty, (string?)group["Type"] ?? "Single", Number(group["Priority"]),
@@ -73,6 +74,10 @@ public sealed partial class ModModels
             return null;
         }
     }
+
+    /// <summary>Whether a file a mod points to is in its own folder. Names with dots in them, such as "Hmm... top", are fine.</summary>
+    public static bool StaysInside(string relative)
+        => !Path.IsPathRooted(relative) && !relative.Contains(':') && !relative.Split('/', '\\').Contains("..");
 
     private static int Number(JToken? token)
         => token is { Type: JTokenType.Integer } ? (int)token : 0;
@@ -121,9 +126,9 @@ public sealed partial class ModModels
             {
                 foreach (var (gamePath, file) in list)
                 {
-                    if (all != null && (string?)file is { Length: > 0 } any && !any.Contains(".."))
+                    if (all != null && (string?)file is { Length: > 0 } any && StaysInside(any))
                         all.TryAdd(gamePath.Replace('\\', '/').ToLowerInvariant(), Path.Combine(_folder, Untouched(any).Replace('\\', '/')));
-                    if (IsItem(gamePath) && (string?)file is { Length: > 0 } path)
+                    if (IsItem(gamePath) && (string?)file is { Length: > 0 } path && StaysInside(path))
                         files.TryAdd(gamePath.Replace('\\', '/').ToLowerInvariant(), Untouched(path).Replace('\\', '/'));
                 }
             }
@@ -197,16 +202,16 @@ public sealed partial class ModModels
 
         Add(_always);
         return files.Select(f => new Model(f.Key, Path.Combine(_folder, f.Value), masks.TryGetValue(KeyOf(f.Key), out var mask) ? mask : null, Named("Atr", f.Key, false), Named("Shp", f.Key, true)))
-            .Where(m => !m.File.Contains("..") && File.Exists(m.File)).ToList();
+            .Where(m => File.Exists(m.File)).ToList();
     }
 
     /// <summary>All clothes models of the mod, whatever the options are. Only tops and legs, as those bring the skin of a body along.</summary>
     public List<Model> WithSkin()
         => _groups.SelectMany(g => g.Name == ModOptionWriter.GroupName ? [] : g.Options.Select(o => o.Data).Concat(g.Containers)).Append(_always)
             .SelectMany(d => (d?["Files"] as JObject)?.Properties() ?? [])
-            .Where(p => IsItem(p.Name) && KeyOf(p.Name).Split('_')[^1] is "top" or "dwn")
+            .Where(p => IsItem(p.Name) && KeyOf(p.Name).Split('_')[^1] is "top" or "dwn" && (string?)p.Value is { Length: > 0 } file && StaysInside(file))
             .Select(p => new Model(p.Name.Replace('\\', '/').ToLowerInvariant(), Path.Combine(_folder, Untouched((string?)p.Value ?? string.Empty).Replace('\\', '/')), null))
-            .Where(m => !m.File.Contains("..") && File.Exists(m.File)).DistinctBy(m => m.File.ToLowerInvariant()).Take(12).ToList();
+            .Where(m => File.Exists(m.File)).DistinctBy(m => m.File.ToLowerInvariant()).Take(12).ToList();
 
     private static IEnumerable<(string Item, ushort Mask)> Masks(JObject data)
     {

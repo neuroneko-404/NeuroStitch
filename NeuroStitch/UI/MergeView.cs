@@ -96,6 +96,25 @@ public sealed class MergeView(MergeLive live, Logger logger)
         }
     }
 
+    /// <summary>Mods that were installed, renamed or deleted meanwhile show up in the list too.</summary>
+    private void LookAgain()
+    {
+        if (_looking != null)
+            return;
+
+        try
+        {
+            var mods = live.Mods();
+            if (mods.Count != _list.Count || _list.Any(m => mods.GetValueOrDefault(m.Folder) != m.Name))
+                LookAtMods();
+        }
+        catch (Exception ex)
+        {
+            // The list that is there still works.
+            logger.Debug($"Asking for new mods failed: {ex.Message}");
+        }
+    }
+
     private void TakeResults()
     {
         if (_looking is { IsCompleted: true } looking)
@@ -174,6 +193,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
         if (NeuroStyle.Button(_main?.Name ?? "Choose a mod", "mergemain", _main == null ? NeuroStyle.Choice : NeuroStyle.Selected, Wide))
         {
             (_choosingMain, _choosingOther) = (!_choosingMain, false);
+            LookAgain();
             _search = string.Empty;
         }
         CtrlHelper.AddHoverText(_main == null ? "Pick the mod that the others go into." : "Click to pick another mod.");
@@ -215,6 +235,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
         if (NeuroStyle.Button("Add a mod", "mergeadd", NeuroStyle.Choice, Wide))
         {
             (_choosingOther, _choosingMain) = (!_choosingOther, false);
+            LookAgain();
             _search = string.Empty;
         }
         if (_choosingOther && DrawList("other", m => m.Folder != _main?.Folder && _others.All(o => o.Folder != m.Folder)) is { } picked)

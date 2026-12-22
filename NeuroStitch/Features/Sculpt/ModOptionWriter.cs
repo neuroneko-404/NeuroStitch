@@ -371,7 +371,7 @@ public static class ModOptionWriter
             System.Threading.Tasks.Parallel.ForEach(entries.Where(e => wanted.ContainsKey(e.Key)).DistinctBy(e => (Same(e.From), e.Key)), new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 4 }, e =>
             {
                 var source = OnDisk(mod, e.From);
-                if (e.From.Contains("..") || !source.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase) || !File.Exists(source))
+                if (!ModModels.StaysInside(e.From) || !source.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase) || !File.Exists(source))
                     return;
 
                 var id = (Same(e.From), e.Key);
@@ -451,7 +451,7 @@ public static class ModOptionWriter
         try
         {
             return Read(Path.Combine(mod, Folder, Originals, NotesFile))?.Properties().Where(p => p.Value is JObject)
-                .Select(p => (p.Name, From: (string?)p.Value["From"], Key: (string?)p.Value["Key"])).Where(p => p.From != null && p.Key != null && !p.From.Contains(".."))
+                .Select(p => (p.Name, From: (string?)p.Value["From"], Key: (string?)p.Value["Key"])).Where(p => p.From != null && p.Key != null && ModModels.StaysInside(p.From))
                 .ToDictionary(p => Same(p.Name), p => (p.From!, p.Key!)) ?? [];
         }
         catch (JsonException)

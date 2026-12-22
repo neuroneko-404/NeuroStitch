@@ -40,7 +40,7 @@ public sealed class ClothesStore
         _folder = Path.Combine(pi.GetPluginConfigDirectory(), "clothes");
         TakeFromBoneEditor(pi, configuration);
         Load();
-        if (configuration.WasDamaged)
+        if (configuration.WasDamaged || configuration.IsNew && Presets.Count > 0)
         {
             // It is not known any more what was open, and nothing may get lost.
             configuration.Editor.OpenClothes = Presets.Select(p => p.Id).ToList();

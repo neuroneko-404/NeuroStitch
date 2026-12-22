@@ -59,6 +59,9 @@ public sealed class PluginConfiguration
     /// <summary>The settings could not be read, so these are new ones.</summary>
     public bool WasDamaged { get; }
 
+    /// <summary>There were no settings yet, or the file is gone.</summary>
+    public bool IsNew { get; }
+
     public UISettingsEntries UISettings
         => _saved.UI;
 
@@ -71,7 +74,8 @@ public sealed class PluginConfiguration
         _file = Path.Combine(pi.GetPluginConfigDirectory(), "settings.json");
         try
         {
-            if (File.Exists(_file))
+            IsNew = !File.Exists(_file);
+            if (!IsNew)
                 _saved = JsonConvert.DeserializeObject<Saved>(File.ReadAllText(_file)) ?? throw new InvalidDataException("The file is empty.");
         }
         catch (Exception ex)
