@@ -63,6 +63,9 @@ public sealed partial class ClothesView : IDisposable
     private bool _frame = true;
     private Vector2 _lastMouse;
     private bool _turning;
+
+    /// <summary>Where the left button went down on something to click. Letting go there clicks it, dragging on turns the view.</summary>
+    private Vector2? _clickFrom;
     private bool _painting;
     private Vector3 _lastHit;
     private Vector3 _grabMove;
@@ -545,7 +548,7 @@ public sealed partial class ClothesView : IDisposable
                 : _piece == null ? "Click a piece of the clothes to edit it."
                 : _partMode ? _moveSet.Length == 0 ? "Click what you want to move. Ctrl+click adds more to it." : "Drag in the corner to move what is lit up. Hold Shift for small steps."
                 : Tools.First(t => t.Tool == _tool).Help);
-        NeuroStyle.Note("Experimental, keep backups. Drag next to the body, or hold Alt, to turn it. Right-drag moves it, scroll zooms.");
+        NeuroStyle.Note("Experimental, keep backups. Drag to turn it, with a brush next to the clothes or while holding Alt. Right-drag moves it, scroll zooms.");
     }
 
     private void DrawScene(SculptMesh mesh, Vector2 min, Vector2 max, Vector2 mouse, Vector2 delta, bool hovered, bool pressed)
@@ -564,6 +567,16 @@ public sealed partial class ClothesView : IDisposable
             _turning = false;
         }
 
+        var clicked = false;
+        if (_clickFrom is { } from)
+        {
+            var dragged = Vector2.Distance(from, mouse) > 5f * ImGuiHelpers.GlobalScale;
+            clicked = !down && !dragged && hovered;
+            _turning = down && dragged;
+            if (!down || dragged)
+                _clickFrom = null;
+        }
+
         var target = Target ?? mesh;
         var groups = target == mesh ? _shown : SculptGroup.All;
         // In a still pose the gizmo would not sit on what it moves, so it waits.
@@ -577,13 +590,12 @@ public sealed partial class ClothesView : IDisposable
         var overGizmo = gizmo && _gizmo.IsOver(mouse);
         if (pressed && overGizmo)
         {
-            _gizmo.Press(mouse, (MovesWhole || _spot >= 0 && (!_partMode || _moveSet.Length > 0)) && !_loading);
+            pressed = !_gizmo.Press(mouse, (MovesWhole || _spot >= 0 && (!_partMode || _moveSet.Length > 0)) && !_loading);
             _tool = _gizmo.Mode switch { PoseGizmoMode.Position => SculptTool.Move, PoseGizmoMode.Rotation => SculptTool.Rotate, _ => SculptTool.Scale };
             if (_gizmo.IsDragging && MovesWhole)
                 StartMove(_piece!);
             else if (_gizmo.IsDragging)
                 StartStroke(target, target.Current[_spot], groups);
-            pressed = false;
         }
         else if (_gizmo.IsDragging && delta != Vector2.Zero)
         {
@@ -621,6 +633,7 @@ public sealed partial class ClothesView : IDisposable
         var place = (mouse - min) * _canvas.Detail;
         var toViewer = ToViewer();
         Vector3? hit = null;
+        var clickable = false;
         if ((hovered || _painting) && _canvas.Image != null && Matrix4x4.Invert(_canvas.View, out var back))
         {
             // In a still pose the picture does not match the shape that is brushed, so the mouse only turns the view.
@@ -629,9 +642,7 @@ public sealed partial class ClothesView : IDisposable
 
             if (!_stitchPage && (_hiding || _piece == null || _partMode) && _pieces.Count > 0 && !_painting)
             {
-                PointAtPart(hovered && !_turning && !overGizmo && !_gizmo.IsDragging ? hit : null, pressed && !Im.Io.KeyAlt);
-                if (_pointed.Piece != null)
-                    pressed &= Im.Io.KeyAlt;
+                clickable = PointAtPart(hovered && !_turning && !overGizmo && !_gizmo.IsDragging ? hit : null, clicked);
                 hit = null;
             }
 
@@ -641,24 +652,30 @@ public sealed partial class ClothesView : IDisposable
             if (_shaping && _piece != null)
                 toViewer = Vector3.Normalize(_piece.Place.Back(toViewer));
 
-            if (pressed)
+            // The brushes only shape the picked piece, never the body.
+            if ((pressed || clicked) && hit is { } start && !overGizmo && !Im.Io.KeyAlt && !_loading && !_loadingItems && _shaping && _piece != null)
             {
-                // The brushes only shape the picked piece, never the body.
-                if (hit is { } start && !Im.Io.KeyAlt && !_loading && !MovesWhole && !(_shaping && _loadingItems) && _shaping && _piece != null)
+                if (UsesGizmo && clicked)
+                    _spot = target.SpotAt(start, toViewer);
+                else if (UsesGizmo)
+                    clickable = true;
+                else if (pressed)
                 {
-                    if (UsesGizmo)
-                        _spot = target.SpotAt(start, toViewer);
-                    else
-                        StartStroke(target, start, groups);
+                    StartStroke(target, start, groups);
+                    pressed = false;
                 }
-                else
-                    _turning = true;
             }
             else if (_painting && down && !UsesGizmo)
             {
                 Paint(target, hit, delta * _canvas.Detail, back, toViewer, groups);
             }
         }
+
+        // A press that nothing else took turns the view, so the left button always does something.
+        if (pressed && clickable && !Im.Io.KeyAlt)
+            _clickFrom = mouse;
+        else if (pressed)
+            _turning = true;
 
         var brush = _painting && _tool == SculptTool.Grab ? _lastHit + _grabMove : hit;
         if (MovesWhole || _partMode || !_shaping || _piece == null)

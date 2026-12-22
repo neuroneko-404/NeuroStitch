@@ -44,17 +44,21 @@ public sealed class PoseGizmo
         }
     }
 
-    /// <summary>Handles a press. Returns true if it was on the gizmo, so the view should leave it alone.</summary>
+    /// <summary>Handles a press. Returns true if something on the gizmo took it, so the view should leave it alone.</summary>
     public bool Press(Vector2 mouse, bool usable)
     {
         if (!IsOver(mouse))
             return false;
 
         if (ModeAt(mouse) is var mode and >= 0)
+        {
             Mode = (PoseGizmoMode)mode;
-        else if (usable)
+            return true;
+        }
+
+        if (usable)
             _dragging = HandleAt(mouse, out _tangent);
-        return true;
+        return IsDragging;
     }
 
     public void Release()

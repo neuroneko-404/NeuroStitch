@@ -465,10 +465,14 @@ public sealed partial class ClothesView
     }
 
     /// <summary>Shows which part is under the mouse, and hides it on a click.</summary>
-    private void PointAtPart(Vector3? seen, bool pressed)
+    /// <returns>Whether there is something to click there.</returns>
+    private bool PointAtPart(Vector3? seen, bool clicked)
     {
         if (seen is not { } place || _loadingItems)
-            return;
+        {
+            _pointed = default;
+            return false;
+        }
 
         if (place != _pointed.Seen)
         {
@@ -482,13 +486,13 @@ public sealed partial class ClothesView
         }
 
         if (_pointed.Piece is not { } target || ClothesOf(target.Item) is not { } preset)
-            return;
+            return false;
 
         var (part, name, _) = target.Part.PartNames[_pointed.Part];
         var one = _partMode && !_hiding;
         if (one && target.ObjectsOf(_pointed.Part).Names is { Length: > 1 } names)
             name += names.Length == 2 && names[0] == "Left" ? $" ({names[_pointed.Object].ToLowerInvariant()})" : " (this one)";
-        if (pressed)
+        if (clicked)
         {
             if (_hiding)
             {
@@ -509,6 +513,8 @@ public sealed partial class ClothesView
             Im.Tooltip.Set(_hiding ? $"Click to hide: {name}" : _partMode ? $"Click to move: {name}\nCtrl+click: add it to what you picked" : $"Click to edit: {target.Label}");
             (_lit, _litObject) = ((target, _hiding || _partMode ? _pointed.Part : -1, SculptGroup.None), one ? _pointed.Object : -1);
         }
+
+        return true;
     }
 
     private readonly Dictionary<string, (long Until, SculptLive.ModFits Fits)> _modFits = new();
