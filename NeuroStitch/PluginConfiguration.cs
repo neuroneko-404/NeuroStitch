@@ -31,6 +31,9 @@ public sealed class PluginConfiguration
         public bool WarningAccepted { get; set; }
         public bool ShowAfterRestart { get; set; }
 
+        /// <summary>Clothes that were open in the Neuro Bone Editor were taken over already.</summary>
+        public bool LookedInBoneEditor { get; set; }
+
         /// <summary>The clothes that are open in the view.</summary>
         public List<Guid> OpenClothes { get; set; } = new();
 

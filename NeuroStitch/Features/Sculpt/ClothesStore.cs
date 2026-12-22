@@ -32,8 +32,46 @@ public sealed class ClothesStore
     {
         _logger = logger;
         _folder = Path.Combine(pi.GetPluginConfigDirectory(), "clothes");
+        TakeFromBoneEditor(pi, configuration);
         Load();
         Tidy(configuration.Editor);
+    }
+
+    /// <summary>Clothes used to be edited in the Neuro Bone Editor. What was still open there is opened here, once. The files there stay.</summary>
+    private void TakeFromBoneEditor(IDalamudPluginInterface pi, PluginConfiguration configuration)
+    {
+        if (configuration.Editor.LookedInBoneEditor)
+            return;
+
+        try
+        {
+            var other = Path.Combine(Path.GetDirectoryName(pi.GetPluginConfigDirectory())!, "NeuroBoneEditor");
+            var settings = Path.Combine(other, "sculpt_settings.json");
+            var saved = Path.Combine(other, "clothes");
+            // Newer versions forget what was open. Only open clothes have a file, so then it is all of them.
+            var open = (File.Exists(settings) ? Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(settings))["OpenClothes"]?.ToObject<List<Guid>>() : null)
+                ?? (Directory.Exists(saved) ? Directory.GetFiles(saved, "*.json").Select(p => Guid.TryParse(Path.GetFileNameWithoutExtension(p), out var id) ? id : Guid.Empty).Where(id => id != Guid.Empty).ToList() : []);
+            Directory.CreateDirectory(_folder);
+            foreach (var id in open)
+            {
+                var (from, to) = (Path.Combine(saved, $"{id}.json"), Path.Combine(_folder, $"{id}.json"));
+                if (!File.Exists(from) || File.Exists(to))
+                    continue;
+
+                File.Copy(from, to);
+                if (!configuration.Editor.OpenClothes.Contains(id))
+                    configuration.Editor.OpenClothes.Add(id);
+                _logger.Information("Took over clothes that were open in the Neuro Bone Editor.");
+            }
+
+            configuration.Editor.LookedInBoneEditor = true;
+            configuration.Save();
+        }
+        catch (Exception ex)
+        {
+            // Tried again the next time.
+            _logger.Warning($"Could not take over clothes from the Neuro Bone Editor: {ex.Message}");
+        }
     }
 
     public ClothesPreset? Find(Guid id)
