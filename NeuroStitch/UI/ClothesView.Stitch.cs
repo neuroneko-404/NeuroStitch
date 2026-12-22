@@ -760,10 +760,7 @@ public sealed partial class ClothesView
                     (bytes, borrowed) = (changed, false);
                 }
 
-                // A fit saved in its mod is fitted already: only the parts hidden since are taken out.
-                var model = ModOptionWriter.IsOurs(piece.Source.File)
-                    ? piece.Item.Off.GetValueOrDefault(piece.ShapeKey) is { } off ? ModelMeshLoader.Hide(bytes, off) ?? bytes : bytes
-                    : Reshaped(piece, bytes, sources, pbd) ?? bytes;
+                var model = Reshaped(piece, bytes, sources, pbd) ?? bytes;
 
                 // Parts the mod itself hides with these options stay hidden. On another piece the game does not switch any, so what is not seen now goes too.
                 var host = hosts[piece];

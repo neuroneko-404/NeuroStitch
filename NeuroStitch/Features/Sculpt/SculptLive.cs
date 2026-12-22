@@ -283,7 +283,7 @@ public sealed class SculptLive : IDisposable
 
     /// <summary>The name an option gets in a mod.</summary>
     public static string OptionName(ClothesPreset clothes)
-        => (clothes.FitName ?? clothes.Name).Trim() is { Length: > 0 } name && name != ModOptionWriter.Off ? name : "My version";
+        => (clothes.FitName ?? clothes.Name).Trim() is { Length: > 0 } name && !name.Equals(ModOptionWriter.Off, StringComparison.OrdinalIgnoreCase) ? name : "My version";
 
     /// <summary>Asks Penumbra which fits a mod has.</summary>
     public ModFits FindFits(Sources sources, SculptItem item)
@@ -377,13 +377,13 @@ public sealed class SculptLive : IDisposable
         ModOptionWriter.Add(Path.Combine(sources.ModFolder, item.Mod), option, models, Backups);
         var ticked = TickedSwitches(sources, item);
         ticked.UnionWith(hidden);
-        ModOptionWriter.AddSwitches(Path.Combine(sources.ModFolder, item.Mod), switches, dropped, Backups);
+        var left = ModOptionWriter.AddSwitches(Path.Combine(sources.ModFolder, item.Mod), switches, dropped, Backups);
         ModOptionWriter.Listen(Path.Combine(sources.ModFolder, item.Mod), Backups);
         var answer = Reload(item);
         if (answer == PenumbraApiEc.Success)
             TickSwitches(sources, item, ticked);
         return answer == PenumbraApiEc.Success
-            ? $"Saved in the mod. {TurnOn(sources, item, option)}"
+            ? $"Saved in the mod. {TurnOn(sources, item, option)}{NoRoomFor(left)}"
             : $"It is saved in the mod, but Penumbra could not reload it ({answer}). Press Reload Mod there.";
     }
 
@@ -394,7 +394,7 @@ public sealed class SculptLive : IDisposable
         var mod = Path.Combine(sources.ModFolder, item.Mod);
         var ticked = TickedSwitches(sources, item);
         ticked.UnionWith(hidden);
-        ModOptionWriter.AddSwitches(mod, switches, dropped, Backups);
+        var left = ModOptionWriter.AddSwitches(mod, switches, dropped, Backups);
         ModOptionWriter.Listen(mod, Backups);
         var answer = Reload(item);
         if (answer != PenumbraApiEc.Success)
@@ -402,8 +402,12 @@ public sealed class SculptLive : IDisposable
 
         TickSwitches(sources, item, ticked);
         Redraw();
-        return $"The toggles are in the mod, in Penumbra under \"{ModOptionWriter.SwitchGroup}\".";
+        return $"The toggles are in the mod, in Penumbra under \"{ModOptionWriter.SwitchGroup}\".{NoRoomFor(left)}";
     }
+
+    private static string NoRoomFor(List<string> left)
+        => left.Count == 0 ? string.Empty
+            : $"\nBut {left.Count} did not fit, as a mod can have 32 toggles: {string.Join(", ", left.Take(3))}{(left.Count > 3 ? " and more" : string.Empty)}. Untick some others first.";
 
     /// <summary>What is hidden with the ticks now. Penumbra remembers them by their place, which shifts when one before it goes away.</summary>
     private HashSet<string> TickedSwitches(Sources sources, SculptItem item)
@@ -823,7 +827,9 @@ public sealed class SculptLive : IDisposable
 
             if (item != null && ModOptionWriter.IsOurs(resolved))
             {
-                if ((Original(sources.ModFolder, item, gamePath) ?? (ModOptionWriter.Untouched(resolved) is var from && !ModOptionWriter.IsOurs(from) ? from : null)) is { } original && Fits(item, original, gamePath))
+                // Changes to what you wear are on top of what was saved in the mod. Those to an open mod start from the mod itself.
+                var from = ModOptionWriter.Untouched(resolved);
+                if ((item.Mod.Length == 0 ? from : Original(sources.ModFolder, item, gamePath) ?? (ModOptionWriter.IsOurs(from) ? null : from)) is { } original && Fits(item, original, gamePath))
                     resolved = original;
                 else
                     item = null;

@@ -33,10 +33,37 @@ public static class ModOptionWriter
     /// <param name="backups">Where to keep the old list of options.</param>
     public static void Add(string mod, string option, IReadOnlyDictionary<string, byte[]> models, string backups)
     {
-        if (option == Off)
+        if (option.Equals(Off, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("This name is taken.", nameof(option));
 
-        Listen(mod, backups, restore: true);
+        Changing(mod, backups, () => AddModels(mod, option, models, backups));
+    }
+
+    /// <summary>Runs a change to the options of a mod. When it goes wrong halfway, the toggles that were in the mod keep working.</summary>
+    private static void Changing(string mod, string backups, Action change)
+    {
+        try
+        {
+            Listen(mod, backups, restore: true);
+            change();
+        }
+        catch (Exception)
+        {
+            try
+            {
+                Listen(mod, backups);
+            }
+            catch (Exception)
+            {
+                // What went wrong first is what has to be told.
+            }
+
+            throw;
+        }
+    }
+
+    private static void AddModels(string mod, string option, IReadOnlyDictionary<string, byte[]> models, string backups)
+    {
         var (meta, together, groupFiles, groups) = Open(mod);
         var metaFile = Path.Combine(mod, "meta.json");
         var (file, group) = groups.FirstOrDefault(g => (string?)g.Group["Name"] == GroupName);
@@ -130,7 +157,13 @@ public static class ModOptionWriter
         if (option == Off)
             return false;
 
-        Listen(mod, backups, restore: true);
+        var removed = false;
+        Changing(mod, backups, () => removed = RemoveModels(mod, option, backups));
+        return removed;
+    }
+
+    private static bool RemoveModels(string mod, string option, string backups)
+    {
         var (meta, together, _, groups) = Open(mod);
         var (file, group) = groups.FirstOrDefault(g => (string?)g.Group["Name"] == GroupName);
         if (group?["Options"] is not JArray options || options.OfType<JObject>().FirstOrDefault(o => (string?)o["Name"] == option) is not { } entry)
@@ -161,15 +194,17 @@ public static class ModOptionWriter
 
     /// <summary>Adds ticks that hide parts of the models made by <see cref="Add"/>. Those that are there already keep their place.</summary>
     /// <param name="dropped">Attributes that should have no tick anymore.</param>
-    public static void AddSwitches(string mod, IReadOnlyList<PartSwitch> switches, IReadOnlySet<string> dropped, string backups)
+    /// <returns>The names of those that did not fit, as Penumbra has room for 32 in one mod.</returns>
+    public static List<string> AddSwitches(string mod, IReadOnlyList<PartSwitch> switches, IReadOnlySet<string> dropped, string backups)
     {
+        var left = new List<string>();
         if (switches.Count == 0 && dropped.Count == 0)
-            return;
+            return left;
 
         var (meta, together, groupFiles, groups) = Open(mod);
         var (file, group) = groups.FirstOrDefault(g => (string?)g.Group["Name"] == SwitchGroup);
         if (group == null && switches.Count == 0)
-            return;
+            return left;
 
         if (group == null)
         {
@@ -208,7 +243,7 @@ public static class ModOptionWriter
         if (options.Count == 0 && switches.Count == 0)
         {
             RemoveSwitches(mod, backups);
-            return;
+            return left;
         }
 
         string Free(string wanted, JObject? self)
@@ -228,7 +263,10 @@ public static class ModOptionWriter
             }
 
             if (options.Count >= MaxSwitches || ModModels.SwitchTargetOf(part.Key) is not { } target)
+            {
+                left.Add(part.Name);
                 continue;
+            }
 
             var option = NewOption(Free(part.Name, null), together);
             option["Priority"] = 0;
@@ -241,6 +279,7 @@ public static class ModOptionWriter
 
         Backup(mod, file, backups);
         Write(file, together ? meta : group);
+        return left;
     }
 
     private static string? AttributeOf(JObject option)
@@ -541,7 +580,7 @@ public static class ModOptionWriter
         var groupFiles = together ? [] : Directory.GetFiles(mod, "group_*.json");
         var groups = together
             ? (meta["Groups"] as JArray)?.OfType<JObject>().Select(g => (File: metaFile, Group: g)).ToList() ?? []
-            : groupFiles.Select(f => (File: f, Group: Read(f)!)).ToList();
+            : groupFiles.Select(f => (File: f, Group: ReadGroup(f))).Where(g => g.Group != null).Select(g => (g.File, Group: g.Group!)).ToList();
         return (meta, together, groupFiles, groups);
     }
 
@@ -610,6 +649,19 @@ public static class ModOptionWriter
         // Names that only differ in signs that can not be kept still need a folder of their own.
         var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(name)))[..8];
         return $"{(kept.Length == 0 ? "fit" : kept)}_{hash}";
+    }
+
+    /// <summary>A group in a file of its own. One that is empty or broken is left alone, as Penumbra does.</summary>
+    private static JObject? ReadGroup(string file)
+    {
+        try
+        {
+            return Read(file);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     // Dates stay the text they are, instead of being read and written back in another form.

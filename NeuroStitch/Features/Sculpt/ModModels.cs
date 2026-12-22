@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 namespace NeuroStitch.Features.Sculpt;
@@ -46,7 +47,7 @@ public sealed partial class ModModels
         _always = meta["DefaultData"] as JObject ?? Read(Path.Combine(folder, "default_mod.json"));
         var groups = meta["Groups"] is JArray list
             ? list.OfType<JObject>()
-            : Directory.EnumerateFiles(folder, "group_*.json").OrderBy(f => f, StringComparer.OrdinalIgnoreCase).Select(Read).OfType<JObject>();
+            : Directory.EnumerateFiles(folder, "group_*.json").OrderBy(f => f, StringComparer.OrdinalIgnoreCase).Select(ReadGroup).OfType<JObject>();
         foreach (var group in groups)
         {
             var options = (group["Options"] as JArray)?.OfType<JObject>().Select(o => new Choice((string?)o["Name"] ?? string.Empty, Number(o["Priority"]), o)).ToList() ?? [];
@@ -59,6 +60,19 @@ public sealed partial class ModModels
 
     private static JObject? Read(string file)
         => File.Exists(file) ? JObject.Parse(File.ReadAllText(file)) : null;
+
+    /// <summary>A group in a file of its own. One that is empty or broken is left out, as Penumbra does, so the rest of the mod still works.</summary>
+    private static JObject? ReadGroup(string file)
+    {
+        try
+        {
+            return Read(file);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     private static int Number(JToken? token)
         => token is { Type: JTokenType.Integer } ? (int)token : 0;
