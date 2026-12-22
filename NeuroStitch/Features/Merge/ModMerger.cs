@@ -141,12 +141,14 @@ public static class ModMerger
 
     /// <summary>What an option tells the game about, without what it tells.</summary>
     private static IEnumerable<string> ChangesOf(JObject data)
-        => (data["Manipulations"] as JArray)?.OfType<JObject>().Select(change =>
-        {
-            var about = (JObject)change.DeepClone();
-            (about["Manipulation"] as JObject)?.Remove("Entry");
-            return about.ToString(Formatting.None);
-        }) ?? [];
+        => (data["Manipulations"] as JArray)?.OfType<JObject>().Select(ChangeKey) ?? [];
+
+    private static string ChangeKey(JObject change)
+    {
+        var about = (JObject)change.DeepClone();
+        (about["Manipulation"] as JObject)?.Remove("Entry");
+        return about.ToString(Formatting.None);
+    }
 
     private static string PathKey(string gamePath)
         => gamePath.Replace('\\', '/').ToLowerInvariant();
@@ -494,7 +496,7 @@ public static class ModMerger
             var kept = new List<JObject>();
             foreach (var group in groups)
             {
-                if (_groups.OfType<JObject>().FirstOrDefault(g => IsSame(g, group)) is not { } there)
+                if (_groups.OfType<JObject>().FirstOrDefault(g => IsSame(g, group)) is not { } there || IsReplaced(there))
                 {
                     kept.Add(group);
                     continue;
@@ -509,6 +511,16 @@ public static class ModMerger
             return kept;
         }
 
+        /// <summary>Whether another list of the mod can put something else in the place of what this one brings.</summary>
+        private bool IsReplaced(JObject group)
+        {
+            var paths = DataOf(group).SelectMany(PathsOf).ToHashSet();
+            var told = DataOf(group).SelectMany(ChangesOf).ToHashSet();
+            var parts = (string?)group["Type"] == "Imc" || DataOf(group).Any(d => d["Manipulations"] is JArray list && list.OfType<JObject>().Any(m => (string?)m["Type"] == "Imc"));
+            return _groups.OfType<JObject>().Any(g => g != group && (DataOf(g).SelectMany(PathsOf).Any(paths.Contains) || DataOf(g).SelectMany(ChangesOf).Any(told.Contains)
+                || parts && DataOf(g).Any(d => d["Manipulations"] is JArray list && list.OfType<JObject>().Any(m => (string?)m["Type"] == "Imc"))));
+        }
+
         private bool IsSame(JObject one, JObject two)
         {
             if (Depends(one) || Depends(two) || !new[] { "Type", "Identifier", "DefaultEntry", "AllVariants", "OnlyAttributes" }.All(k => JToken.DeepEquals(one[k], two[k])))
@@ -521,16 +533,20 @@ public static class ModMerger
                     && JToken.DeepEquals(o.First["AttributeMask"], o.Second["AttributeMask"]) && JToken.DeepEquals(o.First["IsDisableSubMod"], o.Second["IsDisableSubMod"]));
         }
 
-        /// <summary>What the mod always has too does not have to be there twice.</summary>
+        /// <summary>What the mod always has too does not have to be there twice, unless an option of the mod can put something else in its place.</summary>
         private void DropKnown(JObject always)
         {
             var there = ContentsOf(_meta["DefaultData"] as JObject);
-            foreach (var file in FilesOf(always).Where(f => there.GetValueOrDefault(PathKey(f.Name)) == Content((string)f.Value!)).ToList())
+            var options = _groups.OfType<JObject>().SelectMany(DataOf).ToList();
+            var replaced = options.SelectMany(PathsOf).ToHashSet();
+            foreach (var file in FilesOf(always).Where(f => !replaced.Contains(PathKey(f.Name)) && there.GetValueOrDefault(PathKey(f.Name)) == Content((string)f.Value!)).ToList())
                 file.Remove();
             if (always["Manipulations"] is not JArray changes || _meta["DefaultData"]?["Manipulations"] is not JArray known)
                 return;
 
-            foreach (var change in changes.Where(c => known.Any(k => JToken.DeepEquals(c, k))).ToList())
+            var told = options.SelectMany(ChangesOf).ToHashSet();
+            var parts = _groups.OfType<JObject>().Any(g => (string?)g["Type"] == "Imc");
+            foreach (var change in changes.OfType<JObject>().Where(c => !(parts && (string?)c["Type"] == "Imc") && !told.Contains(ChangeKey(c)) && known.Any(k => JToken.DeepEquals(c, k))).ToList())
                 change.Remove();
         }
 
