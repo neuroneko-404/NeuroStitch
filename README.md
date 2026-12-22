@@ -13,15 +13,25 @@ Open it in the game with `/neurostitch`. You need [Penumbra](https://github.com/
    `https://raw.githubusercontent.com/neuroneko-404/NeuroStitch/main/repo.json`
 3. Type `/xlplugins`, search for **Neuro Stitch** and install it.
 
-## What it can do
+## The two plugins
+### Neuro Stitch (this one)
 - Brush clothes: pull out, push in, smooth and more
-- Move, turn or resize one part, like a bow, or the whole piece
+- Move, turn or resize parts, like a bow
 - Hide parts and make toggles for them
-- Try it on before you save
-- Save in the mod as Penumbra options, which work without this plugin
 - Stitch pieces of different mods into one new mod
+- Saves in the mod, so it works in Penumbra without the plugin
 
-It is experimental, so back up your mods first. It does not fit clothes to another body.
+### [Neuro Bone Editor](https://github.com/neuroneko-404/NeuroBoneEditor): for your body
+- Click a dot on your character in 3D and move, rotate or scale it
+- Shape your body, face, ears, tail and hair with brushes
+- See your template on your body while you sculpt
+- One preset for your whole look, also per character when you log in
+- Import whole poses, and copy your Customize+ profiles
+
+### How is Neuro Bone Editor different from Customize+?
+Customize+ changes bones with a list of numbers. Neuro Bone Editor is built on it and adds a 3D view you can click and drag in, brushes that change the shape of the model itself, and presets that link with your other plugins.
+
+Editing clothes is experimental, so back up your mods first. Neuro Stitch does not fit clothes to another body.
 
 ## Based on
 Neuro Stitch comes from the [Neuro Bone Editor](https://github.com/neuroneko-404/NeuroBoneEditor), a modified version (fork) of [Customize+](https://github.com/Aether-Tools/CustomizePlus) by [Risa](https://github.com/RisaDev/) and contributors. It is not made or supported by the Customize+ team, so please do not ask them for help with it.
