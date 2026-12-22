@@ -3,17 +3,15 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using NeuroBoneEditor.Core.Helpers;
-using NeuroBoneEditor.Features;
-using NeuroBoneEditor.Features.Sculpt;
-using NeuroBoneEditor.UI.Windows.Controls;
+using NeuroStitch.Features;
+using NeuroStitch.Features.Sculpt;
 using Penumbra.GameData.Enums;
 using Penumbra.GameData.Files;
 
-namespace NeuroBoneEditor.UI.Windows.MainWindow.Tabs;
+namespace NeuroStitch.UI;
 
 /// <summary>NeuroStitch: pieces of the open mods, put together into one new mod.</summary>
-public sealed partial class SculptTab
+public sealed partial class ClothesView
 {
     // Pieces the user took out of the stitch. All others that are shown go in.
     private readonly HashSet<(SculptItem Item, string Key)> _stitchOut = new();
@@ -59,15 +57,19 @@ public sealed partial class SculptTab
 
     private bool _stitchPage;
 
-    /// <summary>The NeuroStitch tab: the same view as NeuroFit, with only what is needed to put pieces together.</summary>
+    /// <summary>The Stitch tab: the same view, with only what is needed to put pieces together.</summary>
     public void DrawStitchPage()
-        => DrawPage(true, null);
+        => DrawPage(true);
+
+    /// <summary>The Edit clothes tab.</summary>
+    public void DrawEditPage()
+        => DrawPage(false);
 
     /// <summary>The whole panel on the left of NeuroStitch.</summary>
     private void DrawStitchTools()
     {
-        // No brushes here, and fitting is done in NeuroFit.
-        (_shaping, _hiding) = (false, false);
+        // No brushes here.
+        (_shaping, _hiding, _partMode) = (false, false, false);
         if (!UsesGizmo)
             _tool = SculptTool.Move;
 
@@ -102,7 +104,7 @@ public sealed partial class SculptTab
         Im.Line.Spacing();
         NeuroStyle.Note("Leave out a bow or belt: use Show / hide, at the top right of the view.");
         Im.Line.Spacing();
-        NeuroStyle.Note("Does something not fit your body? Fit it in NeuroFit first, then come back here.");
+        NeuroStyle.Note("Want to change the shape of something first? Do that in the Edit clothes tab, then come back here.");
         Im.Line.Spacing();
         NeuroStyle.Note("Good to know: the new mod looks the way you see it here. Options of the old mods do not come along yet. It is made for the body type and race of your character.");
         Im.Line.Spacing();
@@ -111,7 +113,7 @@ public sealed partial class SculptTab
     private void DrawStitchMods()
     {
         var half = WideButton(2);
-        using (Im.Disabled(_mesh == null || _sources == null || _loading || _painting || _fitting))
+        using (Im.Disabled(_mesh == null || _sources == null || _loading || _painting))
         {
             if (NeuroStyle.Button(_choosing ? "Close list" : "Load a mod", "stitchload", NeuroStyle.Clipboard, half))
                 ToggleList();
@@ -152,7 +154,7 @@ public sealed partial class SculptTab
         // The hair you wear only comes along when you ask for it, such as by sewing something onto it.
         foreach (var hair in shown.Where(p => p.IsHair && p.Item.Mod.Length == 0 && _stitchSeen.Add((p.Item, p.Key))))
             _stitchOut.Add((hair.Item, hair.Key));
-        foreach (var piece in shown.Where(p => !_loadingItems && !_fitting && (p.Slot is "til" or "zer") && (p.Item.Mod.Length > 0 || shown.Any(o => o.Slot == p.Slot && o.Item.Mod.Length > 0))
+        foreach (var piece in shown.Where(p => !_loadingItems && (p.Slot is "til" or "zer") && (p.Item.Mod.Length > 0 || shown.Any(o => o.Slot == p.Slot && o.Item.Mod.Length > 0))
             && _stitchSeen.Add((p.Item, p.Key))))
         {
             // Your own tail steps aside for one of a mod, which goes on the tail you have, or you would not see it.
@@ -219,7 +221,7 @@ public sealed partial class SculptTab
     /// <summary>What can be changed about the picked piece.</summary>
     private void DrawStitchChange(SculptPiece piece)
     {
-        using var busy = Im.Disabled(_loadingItems || _fitting);
+        using var busy = Im.Disabled(_loadingItems);
         if (piece.IsHair)
         {
             NeuroStyle.Note("Hair stays your hair. To add something to it, press Change at that piece, then Sew onto, and pick your hair.");
@@ -388,7 +390,7 @@ public sealed partial class SculptTab
         if (both.Ears.Count == 0 || both.Tail.Count == 0)
             return;
 
-        using var disabled = Im.Disabled(_fitting || _painting || _loadingItems);
+        using var disabled = Im.Disabled(_painting || _loadingItems);
         foreach (var head in (ReadOnlySpan<bool>)[true, false])
         {
             if (!head)
@@ -699,7 +701,6 @@ public sealed partial class SculptTab
             PbdFile? pbd = null;
             if (sources.Race != 0 && _live.ReadFile(sources.Deformer, ModelMeshLoader.RacialDeformerPath) is { Length: > 0 } deformer)
                 pbd = new PbdFile(deformer);
-            var bones = pieces.Any(p => p.Item.MatchBones && p.Item.Fitted.Contains(p.Key)) ? new SculptFit(_live.LoadBody(sources), false) : null;
 
             var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
             var owner = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -762,7 +763,7 @@ public sealed partial class SculptTab
                 // A fit saved in its mod is fitted already: only the parts hidden since are taken out.
                 var model = ModOptionWriter.IsOurs(piece.Source.File)
                     ? piece.Item.Off.GetValueOrDefault(piece.ShapeKey) is { } off ? ModelMeshLoader.Hide(bytes, off) ?? bytes : bytes
-                    : Reshaped(piece, bytes, sources, piece.Item.MatchBones ? bones : null, pbd) ?? bytes;
+                    : Reshaped(piece, bytes, sources, pbd) ?? bytes;
 
                 // Parts the mod itself hides with these options stay hidden. On another piece the game does not switch any, so what is not seen now goes too.
                 var host = hosts[piece];

@@ -1,0 +1,105 @@
+using Dalamud.Plugin;
+using Newtonsoft.Json;
+using NeuroStitch.UI;
+
+namespace NeuroStitch;
+
+/// <summary>Everything the plugin remembers, in one file. The clothes that are open have files of their own.</summary>
+public sealed class PluginConfiguration
+{
+    public sealed class UISettingsEntries
+    {
+        public bool OpenWindowAtStart { get; set; }
+
+        /// <summary>The parts of a page that are folded away.</summary>
+        public HashSet<string> FoldedSections { get; set; } = new();
+
+        /// <summary>How the 3D view shows models: 0 is smooth, and every step more has fewer triangles.</summary>
+        public int PolygonLook { get; set; }
+
+        /// <summary>Delete buttons work on the first click.</summary>
+        public bool DeleteWithoutAsking
+        {
+            get => NeuroStyle.DeleteWithoutAsking;
+            set => NeuroStyle.DeleteWithoutAsking = value;
+        }
+    }
+
+    public sealed class EditorSettings
+    {
+        /// <summary>The user read the warning and made a backup.</summary>
+        public bool WarningAccepted { get; set; }
+        public bool ShowAfterRestart { get; set; }
+
+        /// <summary>The clothes that are open in the view.</summary>
+        public List<Guid> OpenClothes { get; set; } = new();
+
+        /// <summary>The clothes that are tried on. The first one wins if two change the same thing.</summary>
+        public List<Guid> ShownClothes { get; set; } = new();
+        public bool Mirror { get; set; } = true;
+        public float BrushSize { get; set; } = 60f;
+        public float PullSpeed { get; set; } = 10f;
+        public float SmoothStrength { get; set; } = 30f;
+        public float Limit { get; set; } = 50f;
+    }
+
+    private sealed class Saved
+    {
+        public UISettingsEntries UI { get; set; } = new();
+        public EditorSettings Editor { get; set; } = new();
+    }
+
+    private readonly Logger _logger;
+    private readonly string _file;
+    private readonly Saved _saved = new();
+
+    public UISettingsEntries UISettings
+        => _saved.UI;
+
+    public EditorSettings Editor
+        => _saved.Editor;
+
+    public PluginConfiguration(IDalamudPluginInterface pi, Logger logger)
+    {
+        _logger = logger;
+        _file = Path.Combine(pi.GetPluginConfigDirectory(), "settings.json");
+        try
+        {
+            if (File.Exists(_file))
+                _saved = JsonConvert.DeserializeObject<Saved>(File.ReadAllText(_file)) ?? new Saved();
+        }
+        catch (Exception ex)
+        {
+            logger.Error($"Could not load the settings: {ex}");
+            // The next save writes over it.
+            File.Copy(_file, _file + ".damaged", true);
+        }
+    }
+
+    public void Save()
+        => Write(_logger, _file, _saved);
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, object> Writing = new();
+
+    /// <summary>Through a temporary file, so a crash never leaves half a file behind.</summary>
+    public static bool Write(Logger logger, string file, object content)
+    {
+        try
+        {
+            // One at a time for each file, as a save in the background can meet another one.
+            lock (Writing.GetOrAdd(file, _ => new object()))
+            {
+                var temporary = file + ".tmp";
+                File.WriteAllText(temporary, JsonConvert.SerializeObject(content, Formatting.Indented));
+                File.Move(temporary, file, true);
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            logger.Error($"Could not save {Path.GetFileName(file)}: {ex}");
+            return false;
+        }
+    }
+}

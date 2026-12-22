@@ -1,4 +1,4 @@
-namespace NeuroBoneEditor.Features;
+namespace NeuroStitch.Features;
 
 /// <summary>Tells when the game has been slow for a while, so one bad moment does not make a tip blink on and off.</summary>
 public sealed class SlowGame

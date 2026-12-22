@@ -6,10 +6,10 @@ using System.Numerics;
 using System.Text.RegularExpressions;
 using Penumbra.GameData.Data;
 using Penumbra.GameData.Enums;
-using NeuroBoneEditor.Features.Sculpt;
+using NeuroStitch.Features.Sculpt;
 using Penumbra.GameData.Files;
 
-namespace NeuroBoneEditor.Features;
+namespace NeuroStitch.Features;
 
 /// <summary>One model file (a face, a glove, ...) in its rest pose, plus which bones pull on each vertex.</summary>
 public sealed class ViewerModelPart

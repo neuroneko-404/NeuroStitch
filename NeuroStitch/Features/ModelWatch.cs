@@ -1,4 +1,4 @@
-namespace NeuroBoneEditor.Features;
+namespace NeuroStitch.Features;
 
 /// <summary>
 /// Tells a 3D view when the models of the character have to be loaded again. The first time that is at once. After a change it waits a moment,

@@ -8,7 +8,7 @@ using Penumbra.GameData.Enums;
 using Penumbra.GameData.Files;
 using Penumbra.GameData.Interop;
 
-namespace NeuroBoneEditor.Features.Sculpt;
+namespace NeuroStitch.Features.Sculpt;
 
 /// <summary>
 /// Puts a sculpt on the player's own character. It writes changed copies of the models into a folder of this plugin
@@ -16,14 +16,14 @@ namespace NeuroBoneEditor.Features.Sculpt;
 /// </summary>
 public sealed class SculptLive : IDisposable
 {
-    private const string Tag = "NeuroBoneEditor.Sculpt";
-    private const int Priority = 1000;
+    private const string Tag = "NeuroStitch.TryOn";
+    private const int Priority = 1001;
 
     private readonly IDalamudPluginInterface _pi;
     private readonly IDataManager _data;
     private readonly IObjectTable _objects;
     private readonly IFramework _framework;
-    private readonly SculptPresetStore _store;
+    private readonly PluginConfiguration _configuration;
     private readonly ClothesStore _clothes;
     private readonly Logger _logger;
 
@@ -34,8 +34,11 @@ public sealed class SculptLive : IDisposable
     /// Where the changed models are, inside the folder of Penumbra: sync plugins only send files from there to other players.
     /// The end of the path tells them apart from the real models.
     /// </summary>
-    private static readonly string LiveFolder = Path.Combine(OwnFolderName, "sculpt_live");
-    private const string OwnFolderName = "NeuroBoneEditor";
+    private static readonly string LiveFolder = Path.Combine(OwnFolderName, "stitch_live");
+    private const string OwnFolderName = "NeuroStitch";
+
+    /// <summary>Where the Neuro Bone Editor keeps the sculpted copies of what is worn, in the folder of Penumbra. Those are not mods either.</summary>
+    private const string SculptFolder = "NeuroBoneEditor";
     private readonly IDisposable _penumbraStarted;
     private readonly IDisposable _settingChanged;
 
@@ -61,16 +64,16 @@ public sealed class SculptLive : IDisposable
     public bool IsShown
         => _active;
 
-    public SculptLive(IDalamudPluginInterface pi, IDataManager data, IObjectTable objects, IFramework framework, SculptPresetStore store, ClothesStore clothes, Logger logger)
+    public SculptLive(IDalamudPluginInterface pi, IDataManager data, IObjectTable objects, IFramework framework, PluginConfiguration configuration, ClothesStore clothes, Logger logger)
     {
         _pi = pi;
         _data = data;
         _objects = objects;
         _framework = framework;
-        _store = store;
+        _configuration = configuration;
         _clothes = clothes;
         _logger = logger;
-        _ownFolder = Path.Combine(pi.GetPluginConfigDirectory(), "sculpt_live");
+        _ownFolder = Path.Combine(pi.GetPluginConfigDirectory(), "try_on");
         Directory.CreateDirectory(_ownFolder);
         CleanFolder(_ownFolder, TimeSpan.Zero);
         TidyLiveFolder();
@@ -222,7 +225,7 @@ public sealed class SculptLive : IDisposable
 
     /// <summary>The folder of the mod a file belongs to. Null for files of the game.</summary>
     public static string? ModOf(Sources sources, string file)
-        => Path.IsPathRooted(file) && Path.GetRelativePath(sources.ModFolder, file).Replace('\\', '/').Split('/') is { Length: > 1 } parts && parts[0] != ".." && parts[0] != OwnFolderName && !Path.IsPathRooted(parts[0]) ? parts[0] : null;
+        => Path.IsPathRooted(file) && Path.GetRelativePath(sources.ModFolder, file).Replace('\\', '/').Split('/') is { Length: > 1 } parts && parts[0] != ".." && parts[0] != OwnFolderName && parts[0] != SculptFolder && !Path.IsPathRooted(parts[0]) ? parts[0] : null;
 
     /// <summary>Adds a mod written into the folder of Penumbra, and turns it on, over the mods it was made from.</summary>
     /// <param name="from">The folders of the mods it was made from.</param>
@@ -280,7 +283,7 @@ public sealed class SculptLive : IDisposable
 
     /// <summary>The name an option gets in a mod.</summary>
     public static string OptionName(ClothesPreset clothes)
-        => (clothes.FitName ?? clothes.Name).Trim() is { Length: > 0 } name && name != ModOptionWriter.Off ? name : "My fit";
+        => (clothes.FitName ?? clothes.Name).Trim() is { Length: > 0 } name && name != ModOptionWriter.Off ? name : "My version";
 
     /// <summary>Asks Penumbra which fits a mod has.</summary>
     public ModFits FindFits(Sources sources, SculptItem item)
@@ -457,9 +460,9 @@ public sealed class SculptLive : IDisposable
         }
 
         // The mod has it now. A temporary copy of the same clothes would hide it.
-        if (option != ModOptionWriter.Off && _store.Settings.ShownClothes.RemoveAll(id => _clothes.Find(id)?.Item.Mod == item.Mod) > 0)
+        if (option != ModOptionWriter.Off && _configuration.Editor.ShownClothes.RemoveAll(id => _clothes.Find(id)?.Item.Mod == item.Mod) > 0)
         {
-            _store.SaveSettings();
+            _configuration.Save();
             Refresh();
         }
 
@@ -628,36 +631,11 @@ public sealed class SculptLive : IDisposable
         }
     }
 
-    /// <summary>Puts a sculpt on the character, or brings it up to date.</summary>
-    public void Show(SculptPreset preset)
-    {
-        _store.Settings.Shown = preset.Id;
-        _store.SaveSettings();
-        _takeNew = true;
-        Refresh();
-    }
-
-    /// <summary>Puts a sculpt and clothes on the character together.</summary>
-    public void Show(SculptPreset? preset, IEnumerable<Guid> clothes)
-    {
-        _takeNew = true;
-        _store.Settings.Shown = preset?.Id ?? Guid.Empty;
-        ShowClothes(clothes);
-    }
-
     /// <summary>Puts saved clothes on the character, in place of those that are on it now.</summary>
     public void ShowClothes(IEnumerable<Guid> ids)
     {
-        _store.Settings.ShownClothes = ids.Distinct().ToList();
-        _store.SaveSettings();
-        Refresh();
-    }
-
-    /// <summary>Takes off only the sculpt of the skin, and leaves the clothes.</summary>
-    public void HideSculpt()
-    {
-        _store.Settings.Shown = Guid.Empty;
-        _store.SaveSettings();
+        _configuration.Editor.ShownClothes = ids.Distinct().ToList();
+        _configuration.Save();
         Refresh();
     }
 
@@ -666,15 +644,14 @@ public sealed class SculptLive : IDisposable
         => _active || _character.Length > 0 && AnythingShown;
 
     private bool AnythingShown
-        => _store.Find(_store.Settings.Shown) != null || _store.Settings.ShownClothes.Any(id => _clothes.Find(id) != null);
+        => _configuration.Editor.ShownClothes.Any(id => _clothes.Find(id) != null);
 
     /// <summary>Back to how the mods have it.</summary>
     public void Hide()
     {
         var before = _collection;
-        _store.Settings.Shown = Guid.Empty;
-        _store.Settings.ShownClothes.Clear();
-        _store.SaveSettings();
+        _configuration.Editor.ShownClothes.Clear();
+        _configuration.Save();
         _run++;
         _refreshAt = 0;
         _again = false;
@@ -714,14 +691,6 @@ public sealed class SculptLive : IDisposable
             return false;
         }
     }
-
-    // The sculpt as it was when it was put on. New strokes wait until the user puts it on again, also when other models are made because of new clothes.
-    private (SculptPreset Preset, int Revision, string Shape)? _applied;
-    private bool _takeNew = true;
-
-    /// <summary>Whether this sculpt was changed after it was put on the character.</summary>
-    public bool IsBehind(SculptPreset preset)
-        => _applied is { } applied && applied.Preset == preset && applied.Revision != preset.Revision;
 
     /// <summary>Makes the models on the character again, if there are any.</summary>
     public void Refresh()
@@ -769,13 +738,7 @@ public sealed class SculptLive : IDisposable
 
             _tries = 0;
 
-            var sculpt = _store.Find(_store.Settings.Shown);
-            if (_takeNew || _applied?.Preset != sculpt)
-                _applied = sculpt == null ? null : (sculpt, sculpt.Revision, sculpt.Shape);
-            _takeNew = false;
-            var shape = _applied?.Shape ?? string.Empty;
-            var clothes = _store.Settings.ClothesFollow;
-            var items = _store.Settings.ShownClothes.Select(_clothes.Find).OfType<ClothesPreset>().Select(c => c.Item.Copy()).Where(i => i.IsChanged).ToList();
+            var items = _configuration.Editor.ShownClothes.Select(_clothes.Find).OfType<ClothesPreset>().Select(c => c.Item.Copy()).Where(i => i.IsChanged).ToList();
 
             // With an older fit turned on in the mod, the changes have to start from the model as the mod came.
             foreach (var item in items.Where(i => i.Mod.Length > 0))
@@ -795,7 +758,7 @@ public sealed class SculptLive : IDisposable
             {
                 try
                 {
-                    var paths = WriteModels(sources, SculptField.Unpack(shape), items, clothes, out var problems);
+                    var paths = WriteModels(sources, items, out var problems);
                     _framework.RunOnFrameworkThread(() => PutOn(run, sources, paths, problems));
                 }
                 catch (Exception ex)
@@ -828,26 +791,36 @@ public sealed class SculptLive : IDisposable
         Refresh();
     }
 
-    private Dictionary<string, string> WriteModels(Sources sources, List<SculptPoint> points, List<SculptItem> items, bool clothes, out List<string> problems)
+    private Dictionary<string, string> WriteModels(Sources sources, List<SculptItem> items, out List<string> problems)
     {
         problems = new List<string>();
         var paths = new Dictionary<string, string>();
-        if (points.Count == 0 && items.Count == 0)
+        if (items.Count == 0)
             return paths;
 
-        var fields = new Dictionary<SculptGroup, SculptField>();
         PbdFile? pbd = null;
         if (sources.Race != 0 && ReadFile(sources.Deformer, ModelMeshLoader.RacialDeformerPath) is { Length: > 0 } pbdBytes)
             pbd = new PbdFile(pbdBytes);
 
         var folder = FolderIn(sources.ModFolder);
-        SculptFit? bones = null;
         var body = sources.Body.Select(b => b.GamePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var (worn, gamePath) in sources.Body.Concat(sources.Worn.Where(w => !body.Contains(w.GamePath))))
+        foreach (var (worn, gamePath) in sources.Worn.Where(w => !body.Contains(w.GamePath)))
         {
             var resolved = worn;
-            var (group, isClothes) = body.Contains(gamePath) ? (SculptGroup.Body, false) : KindOf(gamePath);
-            var item = body.Contains(gamePath) ? null : FindItem(items, sources.ModFolder, resolved, gamePath);
+            var item = FindItem(items, sources.ModFolder, resolved, gamePath);
+            // Sculpted by the Neuro Bone Editor: then the changes start from the model of the mod itself.
+            if (item == null && resolved.Replace('\\', '/').Contains($"/{SculptFolder}/", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var other in items.Where(i => i.Mod.Length > 0 && ModModels.IsItem(gamePath) && i.Changes(ModModels.KeyOf(gamePath))))
+                {
+                    if (Original(sources.ModFolder, other, gamePath) is not { } below || !Fits(other, below, gamePath))
+                        continue;
+
+                    (item, resolved) = (other, below);
+                    break;
+                }
+            }
+
             if (item != null && ModOptionWriter.IsOurs(resolved))
             {
                 if ((Original(sources.ModFolder, item, gamePath) ?? (ModOptionWriter.Untouched(resolved) is var from && !ModOptionWriter.IsOurs(from) ? from : null)) is { } original && Fits(item, original, gamePath))
@@ -856,13 +829,7 @@ public sealed class SculptLive : IDisposable
                     item = null;
             }
 
-            SculptField? field = null;
-            // Hair always takes what was sculpted on it. It is moved like clothes, so all its layers go along with the head.
-            if (group != SculptGroup.None && (clothes || !isClothes || (group & SculptGroup.Hair) != 0) && !fields.TryGetValue(group, out field))
-                fields[group] = field = new SculptField(points, group);
-            if (field is { IsEmpty: true })
-                field = null;
-            if (field == null && item == null)
+            if (item == null)
                 continue;
 
             var name = Path.GetFileName(gamePath);
@@ -876,14 +843,10 @@ public sealed class SculptLive : IDisposable
 
                 var key = ModModels.KeyOf(gamePath);
                 SculptField? own = null;
-                if (item != null && item.Shapes.GetValueOrDefault(SculptItem.ShapeKey(key, ModelMeshLoader.ContentHash(bytes))) is { } saved)
+                if (item.Shapes.GetValueOrDefault(SculptItem.ShapeKey(key, ModelMeshLoader.ContentHash(bytes))) is { } saved)
                     own = new SculptField(SculptField.Unpack(saved), SculptGroup.Body);
-                else if (item != null && item.Shapes.Keys.Any(s => s.StartsWith(key + "@", StringComparison.Ordinal)))
+                else if (item.Shapes.Keys.Any(s => s.StartsWith(key + "@", StringComparison.Ordinal)))
                     problems.Add($"{item.Name}: your shape is for another size or option of this mod than the one you wear");
-
-                var match = item is { MatchBones: true } && item.Fitted.Contains(key) && own != null;
-                if (match)
-                    bones ??= new SculptFit(LoadBody(sources), false);
 
                 List<global::Penumbra.GameData.Data.RacialDeformer>? deformers = null;
                 var race = ModelMeshLoader.ModelRace(gamePath);
@@ -897,17 +860,8 @@ public sealed class SculptLive : IDisposable
                     }
                 }
 
-                var hidden = item?.Off.GetValueOrDefault(SculptItem.ShapeKey(key, ModelMeshLoader.ContentHash(bytes))) is { } off ? ModelMeshLoader.Hide(bytes, off) : null;
-                byte[]? changed;
-                if (match && !item!.Places.ContainsKey(key))
-                {
-                    // The skin of the body goes in first, then the sculpt changes it just like the bare body.
-                    var fitted = WithRealSkin(ModelMeshLoader.Reshape(hidden ?? bytes, null, deformers, sources.BoneParents, isClothes, null, own, bones) ?? hidden ?? bytes, gamePath, sources, pbd);
-                    changed = field == null ? fitted : ModelMeshLoader.Reshape(fitted, field, deformers, sources.BoneParents, isClothes) ?? fitted;
-                }
-                else
-                    changed = ModelMeshLoader.Reshape(hidden ?? bytes, field, deformers, sources.BoneParents, isClothes, item?.Places.GetValueOrDefault(key), own, match ? bones : null) ?? hidden;
-
+                var hidden = item.Off.GetValueOrDefault(SculptItem.ShapeKey(key, ModelMeshLoader.ContentHash(bytes))) is { } off ? ModelMeshLoader.Hide(bytes, off) : null;
+                var changed = ModelMeshLoader.Reshape(hidden ?? bytes, null, deformers, sources.BoneParents, true, item.Places.GetValueOrDefault(key), own) ?? hidden;
                 if (changed == null)
                     continue;
 
@@ -929,23 +883,6 @@ public sealed class SculptLive : IDisposable
         }
 
         return paths;
-    }
-
-    /// <summary>Fitted clothes with the skin of the character's own body in them, instead of the copy the clothes came with.</summary>
-    public byte[] WithRealSkin(byte[] model, string gamePath, Sources sources, PbdFile? pbd)
-    {
-        try
-        {
-            var body = sources.Body.Select(b => (Bytes: ReadFile(b.Resolved, b.GamePath), b.GamePath)).Where(b => b.Bytes is { Length: > 0 }).Select(b => (b.Bytes!, b.GamePath)).ToList();
-            return RealSkin.Apply(model, gamePath, body, sources.BoneParents,
-                race => race == sources.Race || race == 0 || sources.Race == 0 || pbd == null ? null : ModelMeshLoader.GetDeformers(pbd, sources.Race, race),
-                (file, from, to) => pbd == null ? null : ModelMeshLoader.BetweenRaces(file, pbd, from, to, sources.BoneParents));
-        }
-        catch (Exception ex)
-        {
-            _logger.Error($"The skin of the body could not go into {gamePath}: {ex}");
-            return model;
-        }
     }
 
     private string FolderIn(string mods)
@@ -980,9 +917,9 @@ public sealed class SculptLive : IDisposable
             File.WriteAllText(file, new Newtonsoft.Json.Linq.JObject
             {
                 ["FileVersion"] = 3,
-                ["Name"] = "Neuro Bone Editor (sculpt you wear now)",
-                ["Author"] = "Neuro Bone Editor",
-                ["Description"] = "Not a mod to turn on. Neuro Bone Editor keeps the sculpt you wear here, so sync plugins can show it to others. It goes away by itself.",
+                ["Name"] = "Neuro Stitch (clothes you try on now)",
+                ["Author"] = "Neuro Stitch",
+                ["Description"] = "Not a mod to turn on. Neuro Stitch keeps the clothes you try on here, so sync plugins can show it to others. It goes away by itself.",
                 ["Version"] = "1.0",
                 ["Website"] = string.Empty,
                 ["ModTags"] = new Newtonsoft.Json.Linq.JArray(),
@@ -1024,10 +961,6 @@ public sealed class SculptLive : IDisposable
         }
     }
 
-    /// <summary>The untouched body, fitted to the character's race.</summary>
-    public SculptMesh LoadBody(Sources sources)
-        => new(ModelMeshLoader.Load([], sources.Body, ReadFile, sources.Deformer, sources.Race, sources.BoneParents).Parts);
-
     /// <summary>The saved clothes for a worn piece. They only count for the mod they were made for, as another mod can use the same item for something else.</summary>
     private static SculptItem? FindItem(List<SculptItem> items, string modFolder, string resolved, string gamePath)
     {
@@ -1061,31 +994,6 @@ public sealed class SculptLive : IDisposable
         foreach (var (group, chosen) in item.Options)
             options[group] = chosen;
         return mod.Find(options).Where(m => m.GamePath.Equals(gamePath, StringComparison.OrdinalIgnoreCase)).Select(m => m.File).FirstOrDefault();
-    }
-
-    private const SculptGroup Head = SculptGroup.Face | SculptGroup.Ear;
-
-    private static (SculptGroup Group, bool Clothes) KindOf(string gamePath)
-    {
-        var lower = gamePath.ToLowerInvariant();
-        // Hats, earrings and hair are not fitted, they only follow the sculpt of the head.
-        var slot = Path.GetFileNameWithoutExtension(lower).Split('_')[^1];
-        if (lower.StartsWith("chara/equipment/"))
-            return slot is "top" or "glv" or "dwn" or "sho" ? (SculptGroup.Body, true) : slot == "met" ? (Head, true) : (SculptGroup.None, false);
-
-        if (lower.StartsWith("chara/accessory/"))
-            return slot == "ear" ? (Head, true) : (SculptGroup.None, false);
-
-        if (!lower.StartsWith("chara/human/"))
-            return (SculptGroup.None, false);
-
-        // Hair takes what was sculpted on it, and elsewhere it follows the head.
-        return lower.Contains("/obj/hair/") ? (Head | SculptGroup.Hair, true)
-            : lower.Contains("/obj/body/") ? (SculptGroup.Body, false)
-            : lower.Contains("/obj/face/") ? (SculptGroup.Face, false)
-            : lower.Contains("/obj/zear/") ? (SculptGroup.Ear, false)
-            : lower.Contains("/obj/tail/") ? (SculptGroup.Tail, false)
-            : (SculptGroup.None, false);
     }
 
     private void PutOn(int run, Sources sources, Dictionary<string, string> paths, List<string> problems)
@@ -1213,15 +1121,14 @@ public sealed class SculptLive : IDisposable
                     Redraw();
                 if (AnythingShown)
                 {
-                    if (_store.Settings.ShowAfterRestart)
+                    if (_configuration.Editor.ShowAfterRestart)
                     {
                         _refreshAt = now + 3000;
                     }
                     else
                     {
-                        _store.Settings.Shown = Guid.Empty;
-                        _store.Settings.ShownClothes.Clear();
-                        _store.SaveSettings();
+                                    _configuration.Editor.ShownClothes.Clear();
+                        _configuration.Save();
                     }
                 }
             }
@@ -1260,7 +1167,7 @@ public sealed class SculptLive : IDisposable
     /// </summary>
     public int ModelsKey()
     {
-        if (_objects.LocalPlayer is not { } player || BoneSkeletonReader.ModelsKey(player.Address, false, "/sculpt_live/") is not (not 0 and var models))
+        if (_objects.LocalPlayer is not { } player || BoneSkeletonReader.ModelsKey(player.Address, false, "/stitch_live/") is not (not 0 and var models))
             return 0;
 
         var key = HashCode.Combine(models, _settings, new GetCollectionForObject(_pi).Invoke(player.ObjectIndex).EffectiveCollection.Id);

@@ -5,7 +5,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
 
-namespace NeuroBoneEditor.Features.Sculpt;
+namespace NeuroStitch.Features.Sculpt;
 
 public sealed record ModOptionGroup(string Name, bool OnlyOne, string[] Options);
 

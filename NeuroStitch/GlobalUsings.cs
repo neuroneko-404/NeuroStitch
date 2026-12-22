@@ -1,4 +1,3 @@
-﻿global using NeuroBoneEditor.UI;
 global using ImSharp;
 global using Luna;
 global using System;

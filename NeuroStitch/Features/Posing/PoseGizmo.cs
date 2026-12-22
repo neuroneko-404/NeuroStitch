@@ -1,6 +1,6 @@
 using Dalamud.Interface.Utility;
 
-namespace NeuroBoneEditor.Features.Posing;
+namespace NeuroStitch.Features.Posing;
 
 public enum PoseGizmoMode
 {

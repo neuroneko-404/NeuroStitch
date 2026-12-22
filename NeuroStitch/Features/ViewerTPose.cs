@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 
-namespace NeuroBoneEditor.Features;
+namespace NeuroStitch.Features;
 
 /// <summary>One bone edit from the template, in the form the viewer needs.</summary>
 public readonly record struct ViewerBoneEdit(Vector3 Translation, Quaternion Rotation, Vector3 Scaling,

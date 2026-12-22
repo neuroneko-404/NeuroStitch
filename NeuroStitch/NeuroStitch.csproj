@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <AssemblyName>NeuroStitch</AssemblyName>
+    <RootNamespace>NeuroStitch</RootNamespace>
+    <Version>0.1.0.0</Version>
+    <Description>Neuro Stitch</Description>
+    <CopyLocalLockfileAssemblies>true</CopyLocalLockfileAssemblies>
+    <OutputPath>bin\$(Configuration)\</OutputPath>
+    <Use_DalamudPackager>false</Use_DalamudPackager>
+    <Use_Dalamud_ImGui>false</Use_Dalamud_ImGui>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="..\Data\icon.png" Link="images\icon.png" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <Content Include="..\LICENSE.md" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="NeuroStitch.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.7" />
+    <ProjectReference Include="..\submodules\Luna\Luna\Luna.csproj" />
+    <ProjectReference Include="..\submodules\Penumbra.Api\Penumbra.Api.csproj" />
+    <ProjectReference Include="..\submodules\Penumbra.GameData\Penumbra.GameData.csproj" />
+    <ProjectReference Include="..\submodules\Luna\Luna.Generators\Luna.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>

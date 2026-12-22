@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
-using NeuroBoneEditor.Features.Sculpt;
+using NeuroStitch.Features.Sculpt;
 
-namespace NeuroBoneEditor.Features;
+namespace NeuroStitch.Features;
 
 /// <summary>
 /// Shows models in one of the still poses of <see cref="ViewerPose"/>, instead of the pose they were made in.

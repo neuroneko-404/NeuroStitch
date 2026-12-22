@@ -3,9 +3,9 @@ using System.Threading.Tasks;
 using Dalamud.Interface.Textures;
 using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Plugin.Services;
-using NeuroBoneEditor.Features;
+using NeuroStitch.Features;
 
-namespace NeuroBoneEditor.UI.Windows.Controls;
+namespace NeuroStitch.UI;
 
 /// <summary>
 /// A picture of a character in a pose, for the bone editor. It is drawn in the background, because the game waits

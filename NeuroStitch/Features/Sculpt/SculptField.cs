@@ -5,7 +5,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Numerics;
 
-namespace NeuroBoneEditor.Features.Sculpt;
+namespace NeuroStitch.Features.Sculpt;
 
 [Flags]
 public enum SculptGroup : byte

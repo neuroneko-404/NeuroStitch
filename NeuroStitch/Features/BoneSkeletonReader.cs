@@ -1,14 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
-using NeuroBoneEditor.Core.Data;
-using NeuroBoneEditor.Core.Extensions;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Graphics.Scene;
 using FFXIVClientStructs.Havok.Animation.Rig;
 using FFXIVClientStructs.Havok.Common.Base.Math.QsTransform;
 
-namespace NeuroBoneEditor.Features;
+namespace NeuroStitch.Features;
 
 /// <param name="Rest">Where the bone sits in the neutral pose the models were made in.</param>
 /// <param name="Skin">Moves a vertex from the rest pose to where this bone is now.</param>
@@ -38,7 +36,7 @@ public static unsafe class BoneSkeletonReader
         var sharedRest = new Dictionary<string, Matrix4x4>();
         for (var i = 0; i < skeleton->PartialSkeletonCount; i++)
         {
-            var pose = skeleton->PartialSkeletons[i].GetHavokPose(Constants.TruePoseIndex);
+            var pose = skeleton->PartialSkeletons[i].GetHavokPose(0);
             if (pose == null)
                 continue;
 

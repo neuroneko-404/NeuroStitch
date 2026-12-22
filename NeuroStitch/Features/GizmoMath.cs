@@ -1,7 +1,7 @@
 using System;
 using System.Numerics;
 
-namespace NeuroBoneEditor.Features;
+namespace NeuroStitch.Features;
 
 /// <summary>The sums behind the corner gizmo. All angles in and out are in degrees, like the sliders.</summary>
 public static class GizmoMath

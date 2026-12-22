@@ -1,7 +1,7 @@
 using System;
 using System.Numerics;
 
-namespace NeuroBoneEditor.Features.Posing;
+namespace NeuroStitch.Features.Posing;
 
 /// <summary>Where one bone is, seen from the feet of the character.</summary>
 public readonly record struct BonePose(Vector3 Position, Quaternion Rotation, Vector3 Scale)

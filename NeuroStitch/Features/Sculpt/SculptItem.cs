@@ -4,7 +4,7 @@ using System.Linq;
 using System.Numerics;
 using System.Threading.Tasks;
 
-namespace NeuroBoneEditor.Features.Sculpt;
+namespace NeuroStitch.Features.Sculpt;
 
 /// <summary>Where a piece of clothing is put. It turns and grows around its own middle.</summary>
 public sealed record SculptPlace(Vector3 Pivot, Vector3 Move, Quaternion Turn, Vector3 Scale)
@@ -46,56 +46,31 @@ public sealed class SculptItem
     /// <summary>Parts that are hidden, for each model under the same name as in <see cref="Shapes"/>.</summary>
     public Dictionary<string, HashSet<string>> Off { get; set; } = new();
 
-    /// <summary>The pieces that were fitted to the body.</summary>
-    public HashSet<string> Fitted { get; set; } = new();
-
-    /// <summary>The shapes as the last fit made them, shortened. While they are still the same, a new fit can start over from how the mod came.</summary>
-    public Dictionary<string, string> FitMarks { get; set; } = new();
-
-    private static string Mark(string shape)
-        => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(shape)).AsSpan(0, 12));
-
-    public void MarkFit(string shapeKey)
-    {
-        if (Shapes.TryGetValue(shapeKey, out var shape))
-            FitMarks[shapeKey] = Mark(shape);
-        else
-            FitMarks.Remove(shapeKey);
-    }
-
-    /// <summary>Whether nothing was changed by hand since the last fit.</summary>
-    public bool IsJustFitted(string shapeKey)
-        => Shapes.TryGetValue(shapeKey, out var shape) && FitMarks.TryGetValue(shapeKey, out var mark) && mark == Mark(shape);
-
-    /// <summary>Fitted pieces hang on the same bones as the body, such as those of YAS and IVCS.</summary>
-    public bool MatchBones { get; set; } = true;
-
     /// <summary>The parts that get a toggle in Penumbra to hide them, by <see cref="PartSwitch.Attribute"/>, and the name the user gave each.</summary>
     public Dictionary<string, string> SwitchParts { get; set; } = new();
 
     [Newtonsoft.Json.JsonIgnore]
     public bool IsChanged
-        => Places.Count > 0 || Shapes.Count > 0 || Off.Count > 0 || MatchBones && Fitted.Count > 0;
+        => Places.Count > 0 || Shapes.Count > 0 || Off.Count > 0;
 
     /// <param name="content">From <see cref="ModelMeshLoader.ContentHash"/>.</param>
     public static string ShapeKey(string key, string content)
         => $"{key}@{content}";
 
     public bool Changes(string key)
-        => Places.ContainsKey(key) || Fitted.Contains(key) || Shapes.Keys.Concat(Off.Keys).Any(s => s.StartsWith(key + "@", StringComparison.Ordinal));
+        => Places.ContainsKey(key) || Shapes.Keys.Concat(Off.Keys).Any(s => s.StartsWith(key + "@", StringComparison.Ordinal));
 
     public SculptItem Copy()
         => new()
         {
             Mod = Mod, Name = Name, Options = Options.ToDictionary(o => o.Key, o => o.Value.ToList()),
             Places = new Dictionary<string, SculptPlace>(Places), Hidden = new HashSet<string>(Hidden),
-            Shapes = new Dictionary<string, string>(Shapes), Fitted = new HashSet<string>(Fitted), MatchBones = MatchBones, SwitchParts = new Dictionary<string, string>(SwitchParts),
-            FitMarks = new Dictionary<string, string>(FitMarks),
+            Shapes = new Dictionary<string, string>(Shapes), SwitchParts = new Dictionary<string, string>(SwitchParts),
             Off = Off.ToDictionary(o => o.Key, o => o.Value.ToHashSet())
         };
 }
 
-/// <summary>One model of an item, as drawn in the NeuroSculpt tab.</summary>
+/// <summary>One model of an item, as drawn in the view.</summary>
 public sealed class SculptPiece
 {
     public readonly SculptItem Item;
@@ -122,8 +97,6 @@ public sealed class SculptPiece
     /// <summary>Which spot of <see cref="Shape"/> each place is.</summary>
     public readonly int[] Spots;
 
-    private Vector3[] _follow;
-    private bool _follows;
     private SculptPlace? _placed;
     private int _shaped = -1;
 
@@ -156,7 +129,6 @@ public sealed class SculptPiece
         if (shape.Length > 0)
             Shape.Load(SculptField.Unpack(shape));
 
-        _follow = new Vector3[part.Positions.Length];
         Places = (Vector3[])part.Positions.Clone();
         Normals = new Vector3[Places.Length];
         var (low, high) = (part.Positions.Aggregate(Vector3.Min), part.Positions.Aggregate(Vector3.Max));
@@ -173,18 +145,6 @@ public sealed class SculptPiece
     public SculptPlace Place
         => Item.Places.GetValueOrDefault(Key) ?? SculptPlace.At(Middle);
 
-    /// <summary>Whether it lies on the body. Mods also use the slots of rings, earrings and hats for garters, piercings and chains, so for those it depends on the model.</summary>
-    public bool CanFit
-        => _canFit ??= Slot is "top" or "glv" or "dwn" or "sho" or "nek" or "wrs" || IsLoose && SculptFit.LiesOnBody(Shape) || SculptRing.IsRing(this);
-
-    private bool? _canFit;
-
-    /// <summary>The skin of the body these were made for, taken from another model of the mod. For jewelry, which has no skin itself.</summary>
-    public ViewerModelPart? MadeFor { get; set; }
-
-    public bool NeedsSkin
-        => (IsLoose || IsBulky || Slot is "wrs") && !Skin.Any(s => s);
-
     /// <summary>The slot in the name of the model, such as "top", "til" for a tail or "zer" for ears.</summary>
     public string Slot
         => Key.Split('_')[^1];
@@ -195,50 +155,6 @@ public sealed class SculptPiece
     /// <summary>A tail, or ears such as those of Viera: the view then shows these instead of the character's own.</summary>
     public SculptGroup Replaces
         => Slot switch { "hir" => SculptGroup.Hair, "til" => SculptGroup.Tail, "zer" => SculptGroup.Ear, _ => SculptGroup.None };
-
-    /// <summary>Slots that can hold anything: on the head, on a finger, or somewhere on the body.</summary>
-    public bool IsLoose
-        => Slot is "met" or "ear" or "rir" or "ril";
-
-    /// <summary>Wings and plushes are often put in the slot of a necklace.</summary>
-    public bool IsBulky
-        => Slot is "nek";
-
-    /// <summary>Clothes can follow the sculpted skin. Jewelry never does.</summary>
-    public bool FollowsSkin
-        => Slot is "top" or "glv" or "dwn" or "sho";
-
-    /// <summary>Hair, hats and earrings: never fitted, they only follow the sculpt of the head.</summary>
-    public bool FollowsHead
-        => Slot is "hir" or "met" or "ear";
-
-    /// <summary>Lets clothes lie on the sculpted skin, the same way as on the character.</summary>
-    /// <param name="head">The sculpt of the face and ears, for hair, hats and earrings.</param>
-    public void Follow(SculptField? skin, SculptField? head = null)
-        => TakeFollow(FindFollow(skin, head, Shape.Current.ToArray()));
-
-    /// <summary>The slow half of <see cref="Follow"/>: how far each place moves with the skin, or null if nothing does. Changes nothing, so it can be done in the background.</summary>
-    /// <param name="current">A copy of where the spots of <see cref="Shape"/> are.</param>
-    public Vector3[]? FindFollow(SculptField? skin, SculptField? head, Vector3[] current)
-    {
-        if (FollowsHead)
-            skin = head;
-        if (skin is not { IsEmpty: false } field || !FollowsSkin && !FollowsHead)
-            return null;
-
-        var follow = new Vector3[Places.Length];
-        Parallel.For(0, follow.Length, v => follow[v] = field.Find(current[Spots[v]], null, out var offset, out _) ? offset : Vector3.Zero);
-        return follow;
-    }
-
-    public void TakeFollow(Vector3[]? follow)
-    {
-        // Nothing followed before, and nothing does now.
-        if (follow == null && !_follows)
-            return;
-
-        (_follow, _follows, _shaped) = (follow ?? new Vector3[Places.Length], follow != null, -1);
-    }
 
     /// <summary>The shape as it was loaded, and how it would be saved now. Worked out while loading, as it takes a while.</summary>
     public (string From, string To)? Repacked { get; set; }
@@ -252,7 +168,7 @@ public sealed class SculptPiece
         (_shaped, _placed) = (Shape.Version, place);
         Revision++;
         for (var v = 0; v < Places.Length; v++)
-            Places[v] = place.Apply(Part.Positions[v] + Shape.Offsets[Spots[v]] + _follow[v]);
+            Places[v] = place.Apply(Part.Positions[v] + Shape.Offsets[Spots[v]]);
 
         Array.Clear(Normals);
         var indices = Shown;
@@ -341,6 +257,15 @@ public sealed class SculptPiece
         return found;
     }
 
+    /// <summary>The spots of <see cref="Shape"/> that belong to a part, counted as in <see cref="PlacesOf"/>.</summary>
+    public bool[] SpotsOf(int part)
+    {
+        var (places, spots) = (PlacesOf(part), new bool[Shape.Base.Length]);
+        for (var v = 0; v < places.Length; v++)
+            spots[Spots[v]] |= places[v];
+        return spots;
+    }
+
     /// <summary>The part closest to a place in the view.</summary>
     public (int Part, float Distance) PartAt(Vector3 seen)
     {
@@ -353,7 +278,7 @@ public sealed class SculptPiece
                 continue;
 
             var (a, b, c) = (Places[_corners[t * 3]], Places[_corners[t * 3 + 1]], Places[_corners[t * 3 + 2]]);
-            var share = SculptFit.ClosestShare(seen, a, b, c);
+            var share = Triangle.ClosestShare(seen, a, b, c);
             var distance = Vector3.Distance(seen, a * share.X + b * share.Y + c * share.Z);
             if (distance < best)
                 (found, best) = (Part.TriangleParts[t], distance);

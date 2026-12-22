@@ -1,9 +1,8 @@
 using System.Diagnostics;
 using Dalamud.Interface.Utility;
-using NeuroBoneEditor.Configuration.Data;
-using NeuroBoneEditor.Features;
+using NeuroStitch.Features;
 
-namespace NeuroBoneEditor.UI.Windows.Controls;
+namespace NeuroStitch.UI;
 
 /// <summary>The button colors of the Neuro Bone Editor. What a button is for decides its color, and whatever is selected is pink.</summary>
 public static class NeuroStyle

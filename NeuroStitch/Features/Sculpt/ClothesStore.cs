@@ -2,9 +2,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Plugin;
 using Newtonsoft.Json;
-using NeuroBoneEditor.Profiles;
 
-namespace NeuroBoneEditor.Features.Sculpt;
+namespace NeuroStitch.Features.Sculpt;
 
 /// <summary>One mod with the shape and place its clothes were given.</summary>
 public sealed class ClothesPreset
@@ -13,9 +12,6 @@ public sealed class ClothesPreset
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = "My clothes";
     public SculptItem Item { get; set; } = new();
-
-    /// <summary>The body these clothes are fitted to. Null for the body of the character.</summary>
-    public FitBody? Body { get; set; }
 
     /// <summary>The fit in the mod that these clothes are saved to. Null to use <see cref="Name"/>.</summary>
     public string? FitName { get; set; }
@@ -32,13 +28,12 @@ public sealed class ClothesStore
 
     public List<ClothesPreset> Presets { get; } = new();
 
-    public ClothesStore(IDalamudPluginInterface pi, Logger logger, SculptPresetStore sculpts)
+    public ClothesStore(IDalamudPluginInterface pi, Logger logger, PluginConfiguration configuration)
     {
         _logger = logger;
         _folder = Path.Combine(pi.GetPluginConfigDirectory(), "clothes");
         Load();
-        TakeFromSculpts(sculpts);
-        SetAside(sculpts);
+        Tidy(configuration.Editor);
     }
 
     public ClothesPreset? Find(Guid id)
@@ -92,7 +87,7 @@ public sealed class ClothesStore
         if (!Presets.Contains(preset))
             return;
 
-        var copy = new ClothesPreset { Version = preset.Version, Id = preset.Id, Name = preset.Name, Item = preset.Item.Copy(), Body = preset.Body, FitName = preset.FitName };
+        var copy = new ClothesPreset { Version = preset.Version, Id = preset.Id, Name = preset.Name, Item = preset.Item.Copy(), FitName = preset.FitName };
         lock (_waiting)
         {
             _waiting[preset.Id] = copy;
@@ -121,7 +116,7 @@ public sealed class ClothesStore
                 _waiting.Remove(next.Id);
             }
 
-            if (!SculptPresetStore.Write(_logger, FileOf(next), next))
+            if (!PluginConfiguration.Write(_logger, FileOf(next), next))
                 Interlocked.Exchange(ref _saveFailed, 1);
         }
     }
@@ -169,61 +164,11 @@ public sealed class ClothesStore
         Presets.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>In version 0.1.1.6 moved clothes were part of the sculpt of the skin. Those get files of their own.</summary>
-    private void TakeFromSculpts(SculptPresetStore sculpts)
-    {
-        var settings = sculpts.Settings;
-        foreach (var sculpt in sculpts.Presets.Where(s => s.Items.Count > 0).ToList())
-        {
-            try
-            {
-                sculpts.KeepCopy(sculpt);
-                var taken = sculpt.Items.Where(i => i.Places.Count > 0).Select(i => Add($"{i.Name} ({sculpt.Name})", i.Copy()).Id).ToList();
-                FinishSaving();
-                if (taken.Any(id => !File.Exists(FileOf(Find(id)!))))
-                    continue;
-
-                sculpt.Items.Clear();
-                sculpts.Save(sculpt);
-                if (settings.Selected == sculpt.Id)
-                    settings.OpenClothes.AddRange(taken);
-                if (settings.Shown == sculpt.Id)
-                    settings.ShownClothes.AddRange(taken);
-            }
-            catch (Exception ex)
-            {
-                _logger.Error($"Could not give the clothes of {sculpt.Name} their own files: {ex}");
-            }
-        }
-
-        sculpts.SaveSettings();
-    }
-
-    /// <summary>Before 0.2.1.0 there was a list of saved refits. Those that are not in use move to a folder next to it, so nothing is lost.</summary>
-    private void SetAside(SculptPresetStore sculpts)
-    {
-        FinishSaving();
-        var folder = Path.Combine(Path.GetDirectoryName(_folder)!, "clothes_old");
-        foreach (var preset in Presets.Where(p => !IsUsed(p, sculpts.Settings)).ToList())
-        {
-            try
-            {
-                Directory.CreateDirectory(folder);
-                File.Move(FileOf(preset), Path.Combine(folder, $"{preset.Id}.json"), true);
-                Presets.Remove(preset);
-            }
-            catch (Exception ex)
-            {
-                _logger.Error($"Could not move the clothes {preset.Name}: {ex}");
-            }
-        }
-    }
-
-    private static bool IsUsed(ClothesPreset preset, SculptSettings settings)
+    private static bool IsUsed(ClothesPreset preset, PluginConfiguration.EditorSettings settings)
         => settings.OpenClothes.Contains(preset.Id) || settings.ShownClothes.Contains(preset.Id);
 
     /// <summary>Forgets clothes that are not open and not on the character anymore.</summary>
-    public void Tidy(SculptSettings settings)
+    public void Tidy(PluginConfiguration.EditorSettings settings)
     {
         foreach (var preset in Presets.Where(p => !IsUsed(p, settings)).ToList())
             Remove(preset);

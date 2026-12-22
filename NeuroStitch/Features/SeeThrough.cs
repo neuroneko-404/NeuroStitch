@@ -7,7 +7,7 @@ using Lumina.Data.Files;
 using Lumina.Data.Parsing.Tex.Buffers;
 using Lumina.Data.Structs;
 
-namespace NeuroBoneEditor.Features;
+namespace NeuroStitch.Features;
 
 /// <summary>
 /// Where a texture is see-through. Lashes and hair are flat cards with the hairs painted on them, so without this they look like solid blocks.

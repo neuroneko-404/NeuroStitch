@@ -5,7 +5,7 @@ using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
-namespace NeuroBoneEditor.Features.Sculpt;
+namespace NeuroStitch.Features.Sculpt;
 
 /// <summary>
 /// Adds changed models to a Penumbra mod as a new option. The files of the mod stay as they are: the models go into a folder of their own,
@@ -47,7 +47,7 @@ public static class ModOptionWriter
             {
                 ["Version"] = 0,
                 ["Name"] = GroupName,
-                ["Description"] = "Fitted to a body with the Neuro Bone Editor.",
+                ["Description"] = "Changed with Neuro Stitch.",
                 ["Type"] = "Single",
                 ["DefaultSettings"] = 0,
                 ["Options"] = new JArray(NewOption(Off, together))

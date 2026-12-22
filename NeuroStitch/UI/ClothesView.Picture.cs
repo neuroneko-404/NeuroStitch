@@ -2,17 +2,16 @@ using System.Diagnostics;
 using System.Threading.Tasks;
 using Dalamud.Interface.Textures;
 using Dalamud.Interface.Textures.TextureWraps;
-using NeuroBoneEditor.Features;
-using NeuroBoneEditor.Features.Sculpt;
-using NeuroBoneEditor.UI.Windows.MainWindow.Tabs.Templates;
+using NeuroStitch.Features;
+using NeuroStitch.Features.Sculpt;
 
-namespace NeuroBoneEditor.UI.Windows.MainWindow.Tabs;
+namespace NeuroStitch.UI;
 
 /// <summary>
 /// The picture of the body and clothes. It is drawn in the background, because the game waits for everything a window does itself.
 /// The window copies what is to be drawn into a <see cref="Scene"/>, goes on with the last picture, and takes the new one once it is done.
 /// </summary>
-public sealed partial class SculptTab
+public sealed partial class ClothesView
 {
     /// <summary>A finished picture, with the depth of every pixel to find what the mouse points at.</summary>
     private sealed class Canvas
@@ -146,7 +145,7 @@ public sealed partial class SculptTab
     /// The window is closed: saves what is left and lets go of the body, the clothes and the pictures. Only the saves stay.
     /// Everything is loaded again when the window opens.
     /// </summary>
-    /// <returns>False if it is still busy, such as with a fit, so try again later.</returns>
+    /// <returns>False if it is still busy, so try again later.</returns>
     public bool Rest()
     {
         FinishStroke();
@@ -154,14 +153,10 @@ public sealed partial class SculptTab
         // What was loaded but not looked at is just loaded again.
         if (_loaded != null)
             (_loaded, _loading) = (null, false);
-        if (_opening is { Offsets.IsCompleted: true })
-            (_opening, _loading) = (null, false);
         if (_loadedItems is { } items && items.Run == _itemRun)
             (_loadedItems, _loadingItems) = (null, false);
 
-        // A fit that is done waits for the window as well, as it still has to be saved.
-        if (_loading || _loadingItems || _fitting || _checking || _drawing is { IsCompleted: false } || _following is { IsCompleted: false }
-            || _fitAfterLoad != null || _bodyChanged != Guid.Empty || _sizesToMake.Count > 0)
+        if (_loading || _loadingItems || _drawing is { IsCompleted: false })
             return false;
 
         DisposePictures();
@@ -172,18 +167,28 @@ public sealed partial class SculptTab
         (_corners, _colors, _glow, _glowMirror, _posedPlaces, _posedNormals) = ([], [], [], [], [], []);
         (_split, _splitFor) = ([], default);
 
-        (_mesh, _preparedWith, _still, _wrapBody, _shownFrom, _sources) = (null, null, null, null, null, null);
-        _otherBodies.Clear();
-        _otherHidden.Clear();
+        (_mesh, _still, _wrapBody, _shownFrom, _sources) = (null, null, null, null, null);
         (_pieces, _pieceIndices, _pieceStart, _mods) = ([], [], -1, new Dictionary<string, ModModels>());
-        (_following, _followingPieces, _followed) = (null, [], default);
         (_piece, _ontoPiece, _shaping, _spot, _litBit) = (null, null, false, -1, -1);
-        (_lit, _pointed, _rest) = (default, default, default);
+        (_lit, _pointed) = (default, default);
+        (_partMode, _movePart) = (false, -1);
         _moves.Clear();
         _undoneMoves.Clear();
         (_nextTry, _drawFailed) = (0, false);
         _watch.Reset();
         return true;
+    }
+
+    /// <summary>The turn and tilt of the view as a matrix. Z is the distance towards the viewer.</summary>
+    private static Matrix4x4 MeshViewMatrix(Vector3 center, float yaw, float pitch)
+    {
+        var (sinY, cosY) = MathF.SinCos(yaw);
+        var (sinP, cosP) = MathF.SinCos(pitch);
+        return Matrix4x4.CreateTranslation(-center) * new Matrix4x4(
+            cosY, sinY * sinP, -sinY * cosP, 0f,
+            0f, cosP, sinP, 0f,
+            sinY, -cosY * sinP, cosY * cosP, 0f,
+            0f, 0f, 0f, 1f);
     }
 
     private void DisposePictures()
@@ -227,11 +232,11 @@ public sealed partial class SculptTab
         hash.Add(_itemsVersion);
         hash.Add(_piece);
         hash.Add(_shaping);
+        hash.Add(_partMode ? _movePart : -2);
         hash.Add(target.Version);
         hash.Add(_lit);
         hash.Add(_litBit);
         hash.Add(_configuration.UISettings.PolygonLook);
-        hash.Add(_fitPage);
         var still = StillNow();
         hash.Add(still);
         foreach (var bit in _hiddenBits)
@@ -240,7 +245,7 @@ public sealed partial class SculptTab
         if (_drawing != null || _canvas.Image != null && key == _askedKey || _askedAt != 0 && Stopwatch.GetElapsedTime(_askedAt).TotalSeconds < 1d / MaxPictures)
             return;
 
-        var view = BoneEditorPanel.MeshViewMatrix(_center, _yaw, _pitch)
+        var view = MeshViewMatrix(_center, _yaw, _pitch)
             * Matrix4x4.CreateScale(_scale, -_scale, _scale)
             * Matrix4x4.CreateTranslation(size.X * 0.5f + _pan.X, size.Y * 0.5f + _pan.Y, 0f)
             * Matrix4x4.CreateScale(detail);
@@ -259,8 +264,7 @@ public sealed partial class SculptTab
         Copied CopyOf(object of)
             => _copies.TryGetValue(of, out var known) ? known : _copies[of] = new Copied();
 
-        // Clothes only show in NeuroFit and NeuroStitch.
-        var worn = _fitPage ? _pieces : [];
+        var worn = _pieces;
         if (worn.Count > 0 && _pieceStart != mesh.Base.Length)
         {
             _pieceStart = mesh.Base.Length;
@@ -280,7 +284,7 @@ public sealed partial class SculptTab
             var piece = worn[i];
             var replaces = ReplacesSkin(piece);
             pieces.Add(new ScenePiece(piece, CopyOf(piece).Take(piece), _pieceIndices[i], piece.Shown, piece.Item.Hidden.Contains(piece.Key), piece == _piece && _shaping, piece == _piece,
-                piece == _lit.Piece ? piece.PlacesOf(_lit.Part) : null)
+                piece == _lit.Piece ? piece.PlacesOf(_lit.Part) : _lit == default && _partMode && _movePart >= 0 && piece == _piece ? piece.PlacesOf(_movePart) : null)
             {
                 Skin = replaces ? CopyOf(piece.Shape).Take(piece.Shape) : null,
                 Place = replaces ? piece.Place : null,
@@ -299,12 +303,12 @@ public sealed partial class SculptTab
             Radius = Settings.BrushSize * 0.001f,
             Mirror = Settings.Mirror,
             Shown = _shown,
-            Replaced = worn.Where(ReplacesSkin).Select(p => SculptCheck.Replaces(p.Key)).ToHashSet(),
+            Replaced = worn.Where(ReplacesSkin).Select(p => ReplacedBy(p.Key)).ToHashSet(),
             // Hair, a tail or ears from a mod are shown instead of your own, so they are not there twice.
             OwnHidden = worn.Where(p => !p.Item.Hidden.Contains(p.Key)).Aggregate(SculptGroup.None, (all, p) => all | p.Replaces),
             HiddenBits = _hiddenBits.ToHashSet(),
             ShowChanges = _showChanges,
-            AnyLit = _lit != default,
+            AnyLit = _lit != default || _partMode && _movePart >= 0,
             LitBody = _lit.Body,
             LitBit = _litBit,
             Look = _configuration.UISettings.PolygonLook,

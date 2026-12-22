@@ -1,0 +1,282 @@
+using Dalamud.Interface.Utility;
+using NeuroStitch.Features.Sculpt;
+
+namespace NeuroStitch.UI;
+
+/// <summary>The panel of the Edit clothes tab: open a mod, change its pieces, hide parts, and save it in the mod.</summary>
+public sealed partial class ClothesView
+{
+    // Move, Rotate and Scale work on one part of the piece, such as a bow, and all of it goes along.
+    private bool _partMode;
+    private int _movePart = -1;
+
+    private static void Step(string title)
+    {
+        using (Im.Color.Push(ImGuiColor.Text, NeuroStyle.Selected))
+            Im.Text(title);
+    }
+
+    private void DrawEditTools()
+    {
+        NeuroStyle.Note("Change clothes from your mods by hand, and save them in the mod.");
+        Im.Line.Spacing();
+        Step("1. Open a mod");
+        var half = WideButton(2);
+        using (Im.Disabled(_mesh == null || _sources == null || _loading || _painting))
+        {
+            if (NeuroStyle.Button(_choosing ? "Close list" : "Load a mod", "loadmod", NeuroStyle.Clipboard, half))
+                ToggleList();
+            CtrlHelper.AddHoverText("Pick a mod from the list. You do not have to wear it.\nYou see it the way the maker made it.");
+            Im.Line.Same();
+            if (NeuroStyle.Button("Me in game", "loadworn", NeuroStyle.Clipboard, half))
+                AddItem(string.Empty, "What I wear");
+            CtrlHelper.AddHoverText("Shows the clothes you have on in the game right now.\nChanged something in the game? Press it again.\n\nUse Load a mod instead if you want to save in the mod.");
+        }
+
+        if (_choosing)
+        {
+            using (Im.Disabled(_painting || _sources == null))
+                DrawList();
+        }
+
+        if (_loadingItems)
+            Im.TextWrapped("Loading..."u8);
+        else if (_itemMessage.Length > 0)
+            Im.TextWrapped($"{_itemMessage}");
+
+        var open = OpenClothes;
+        if (open.Count == 0)
+        {
+            _hiding = false;
+            DrawEditedMods();
+            return;
+        }
+
+        using var wait = Im.Disabled(_painting);
+        foreach (var preset in open)
+            DrawItem(preset, preset.Item);
+    }
+
+    private void DrawItem(ClothesPreset preset, SculptItem item)
+    {
+        using var id = Im.Id.Push(preset.Id.ToString());
+        if (!NeuroStyle.Fold(_configuration, $"clothes.{preset.Id}", preset.Name, string.Empty, NeuroStyle.Choice))
+            return;
+
+        var pieces = _pieces.Where(p => p.Item == item).ToList();
+        var inMod = item.Mod.Length > 0 && _sources != null;
+        var ready = !_loadingItems && _mesh != null && pieces.Count > 0;
+        if (inMod)
+            DrawPenumbraOptions(preset, item);
+
+        Im.Line.Spacing();
+        Step("2. Change a piece");
+        NeuroStyle.Note("Pick it here, or click it in the view.");
+        using (Im.Disabled(!ready))
+        {
+            foreach (var piece in pieces.Where(p => !item.Hidden.Contains(p.Key)))
+                DrawPiece(preset, item, piece);
+        }
+
+        Im.Line.Spacing();
+        Step("3. Hide parts, make toggles");
+        using (Im.Disabled(!ready))
+        {
+            if (NeuroStyle.Button(_hiding ? "Click a part to hide it..." : "Hide parts by clicking", "hideparts", _hiding ? NeuroStyle.Selected : NeuroStyle.Choice, WideButton(1)))
+                _hiding = !_hiding;
+            CtrlHelper.AddHoverText("Use this to take off a bow, belt or other part you do not like.\n\n1. Press this button.\n2. Click the part in the view.\n3. Press this button again when you are done.\n\nHid the wrong part? Tick it again in Show / hide, at the top right of the view.");
+            if (inMod)
+                DrawToggleMaker(preset, item, pieces);
+        }
+
+        Im.Line.Spacing();
+        Step(inMod ? "4. Save" : "4. Try it on");
+        if (inMod)
+        {
+            using (Im.Disabled(!ready || !item.IsChanged))
+            {
+                if (NeuroStyle.Button("Save in the mod", "savemod", NeuroStyle.Selected, WideButton(1) with { Y = NeuroStyle.TallButton }))
+                    AddToMod(preset, pieces);
+            }
+            CtrlHelper.AddHoverText($"Saves the clothes the way you see them now as an option of the mod, and turns it on.\nIn Penumbra it is under \"{ModOptionWriter.GroupName}\": pick Off there to get the original back.\n\nIt works without this plugin too, and the maker's own files are never changed.");
+        }
+
+        var shown = Settings.ShownClothes.Contains(preset.Id);
+        using (Im.Disabled(!item.IsChanged && !shown))
+        {
+            if (CtrlHelper.Checkbox("Try on without saving", ref shown))
+            {
+                TakeStored(true);
+                _live.ShowClothes(shown ? Settings.ShownClothes.Where(c => c != preset.Id).Prepend(preset.Id) : Settings.ShownClothes.Where(c => c != preset.Id));
+            }
+        }
+        CtrlHelper.AddHoverText("See how it looks in the game before you save anything.\nWear the item in the game, with its mod turned on in Penumbra.\nChanged more? Untick and tick it again. Untick it to go back.");
+        if (shown && _live.Status.Length > 0)
+            NeuroStyle.Note(_live.Status);
+
+        if (inMod)
+            DrawInMod(preset, item, pieces, ready);
+
+        using (Im.Disabled(!item.IsChanged))
+        {
+            if (DeleteButton("Undo all my changes", $"original{preset.Id}", WideButton(1)))
+            {
+                TakeStored(true);
+                Pick(null);
+                item.Shapes.Clear();
+                item.Places.Clear();
+                item.Off.Clear();
+                Save(preset);
+                LoadItems();
+            }
+        }
+        CtrlHelper.AddHoverText("Puts these clothes back to how the mod has them: brush changes, moved and hidden parts. Click twice.\nWhat you already saved in the mod stays there.");
+
+        var unsaved = item.IsChanged && (!inMod || FitsOf(item)?.Options.Contains(SculptLive.OptionName(preset)) != true);
+        var asking = _sure.Id == $"away{preset.Id}" && Environment.TickCount64 < _sure.Until;
+        if (NeuroStyle.Button(asking ? "Not saved in the mod. Sure?" : "Done, put away", "putaway", asking ? NeuroStyle.Selected : NeuroStyle.Choice, WideButton(1)))
+        {
+            if (!unsaved || NeuroStyle.SureToDelete(asking))
+            {
+                _sure = default;
+                Pick(null);
+                Open(preset, false);
+                return;
+            }
+
+            _sure = ($"away{preset.Id}", Environment.TickCount64 + 4000);
+        }
+        CtrlHelper.AddHoverText("Clears these clothes from this window.\nWhat you saved in the mod stays there. Changes that are not saved in the mod are gone.\n\nNext time you open the mod you start from the original again, so leave it open while you still want to change it.");
+    }
+
+    /// <summary>The button of a piece, and once it is picked the tools to change it.</summary>
+    private void DrawPiece(ClothesPreset preset, SculptItem item, SculptPiece piece)
+    {
+        var picked = piece == _piece;
+        if (NeuroStyle.Button($"{piece.Label}{(item.Changes(piece.Key) ? ", changed" : string.Empty)}", $"piece{piece.Key}", picked ? NeuroStyle.Selected : NeuroStyle.Choice, WideButton(1)))
+        {
+            if (picked)
+                Pick(null);
+            else
+                EditPiece(piece);
+        }
+
+        CtrlHelper.AddHoverText(picked ? "Click again to stop changing this piece." : "Click to change this piece.");
+        if (Im.Item.Hovered())
+            _lit = (piece, -1, SculptGroup.None);
+        if (piece != _piece)
+            return;
+
+        using var indent = Im.Indent();
+        var third = WideButton(3);
+        if (NeuroStyle.Button("Brush", "modebrush", _shaping && !_partMode ? NeuroStyle.Selected : NeuroStyle.Choice, third))
+            (_shaping, _partMode, _movePart, _spot) = (true, false, -1, -1);
+        CtrlHelper.AddHoverText("Shape it with brushes: pull out, push in, smooth and more.");
+        Im.Line.Same();
+        if (NeuroStyle.Button("One part", "modepart", _partMode ? NeuroStyle.Selected : NeuroStyle.Choice, third))
+        {
+            (_shaping, _partMode, _movePart, _spot, _hiding) = (true, true, -1, -1, false);
+            if (!UsesGizmo)
+                _tool = SculptTool.Move;
+        }
+        CtrlHelper.AddHoverText("Move, turn or size only one part, such as a bow or a belt. The rest stays where it is.");
+        Im.Line.Same();
+        if (NeuroStyle.Button("All of it", "modewhole", MovesWhole ? NeuroStyle.Selected : NeuroStyle.Choice, third))
+        {
+            (_shaping, _partMode, _movePart, _spot) = (false, false, -1, -1);
+            if (!UsesGizmo)
+                _tool = SculptTool.Move;
+        }
+        CtrlHelper.AddHoverText("Move, turn or size the whole piece.");
+
+        if (_partMode)
+        {
+            NeuroStyle.Note("Pick the part here, or click it in the view.");
+            foreach (var (part, name, attributes) in piece.Parts.Where(p => !piece.IsOff(p.Id) && !piece.ModTurnsOff(p.Attributes)).ToList())
+            {
+                var index = Array.FindIndex(piece.Part.PartNames, p => p.Id == part);
+                if (NeuroStyle.Button(name, $"part{part}", index == _movePart ? NeuroStyle.Selected : NeuroStyle.Choice, WideButton(1)))
+                    PickPart(piece, index);
+                if (Im.Item.Hovered())
+                    _lit = (piece, index, SculptGroup.None);
+            }
+        }
+
+        Im.Line.Spacing();
+        DrawBrush();
+        if (!MovesWhole)
+            return;
+
+        using (Im.Disabled(!item.Places.ContainsKey(piece.Key)))
+        {
+            if (Im.Button("Put back##putback"u8, WideButton(1)))
+            {
+                Remember(item, piece.Key, item.Places.GetValueOrDefault(piece.Key));
+                item.Places.Remove(piece.Key);
+                _itemsVersion++;
+                Save(preset);
+            }
+        }
+        CtrlHelper.AddHoverText("Undoes moving, turning and sizing the whole piece.\nChanges made with the brushes stay.");
+    }
+
+    /// <summary>Picks a piece and gets the brushes ready for it.</summary>
+    private void EditPiece(SculptPiece piece)
+    {
+        Pick(piece);
+        (_shaping, _hiding) = (true, false);
+    }
+
+    /// <summary>Picks a part to move, turn and size.</summary>
+    private void PickPart(SculptPiece piece, int part)
+    {
+        _movePart = part;
+        _spot = part < 0 ? -1 : Array.IndexOf(piece.SpotsOf(part), true);
+        if (!UsesGizmo)
+            _tool = SculptTool.Move;
+    }
+
+    private string _editedSearch = string.Empty;
+    private bool _lookedForEdits;
+
+    /// <summary>The mods that something was saved in before, to open them again.</summary>
+    private void DrawEditedMods()
+    {
+        if (!_lookedForEdits)
+            _lookedForEdits = FindModsWithFits();
+
+        Im.Line.Spacing();
+        Step("Mods you changed before");
+        if (ModsWithFits is not { } mods)
+        {
+            NeuroStyle.Note("Looking through your mods...");
+            return;
+        }
+
+        if (mods.Count == 0)
+        {
+            NeuroStyle.Note("None yet.");
+            return;
+        }
+
+        Im.Item.SetNextWidthFull();
+        Im.Input.Text("##searchedited"u8, ref _editedSearch, "Search..."u8, maxLength: 64);
+        using var list = Im.Child.Begin("editedMods"u8, new Vector2(0, 260f * ImGuiHelpers.GlobalScale), true);
+        if (!list)
+            return;
+
+        foreach (var (folder, name, fits) in mods.Where(m => m.Name.Contains(_editedSearch.Trim(), StringComparison.OrdinalIgnoreCase)))
+        {
+            using var id = Im.Id.Push(folder);
+            using (Im.Disabled(_sources == null || IsBusy))
+            {
+                if (Im.Selectable($"{name}", false))
+                {
+                    _choosing = false;
+                    AddItem(folder, name);
+                }
+            }
+            CtrlHelper.AddHoverText($"{name}\n\nSaved in it: {string.Join(", ", fits)}\nClick to open it.");
+        }
+    }
+}

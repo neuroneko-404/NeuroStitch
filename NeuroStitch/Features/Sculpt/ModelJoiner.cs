@@ -5,7 +5,7 @@ using Lumina.Data.Parsing;
 using Penumbra.GameData.Files;
 using Penumbra.GameData.Files.ModelStructs;
 
-namespace NeuroBoneEditor.Features.Sculpt;
+namespace NeuroStitch.Features.Sculpt;
 
 /// <summary>Puts two models into one, such as the ears of one tail mod and the tail of another. Nothing in either of them moves.</summary>
 public static class ModelJoiner

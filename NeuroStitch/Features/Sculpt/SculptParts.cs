@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 using Penumbra.GameData.Files;
 
-namespace NeuroBoneEditor.Features;
+namespace NeuroStitch.Features;
 
 /// <summary>The separate parts inside a model, such as the shorts and the tights of one leg item, and hiding them.</summary>
 public static partial class ModelMeshLoader

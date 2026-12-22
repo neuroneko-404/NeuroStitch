@@ -4,10 +4,10 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
-using NeuroBoneEditor.Features.Sculpt;
+using NeuroStitch.Features.Sculpt;
 using Penumbra.GameData.Files;
 
-namespace NeuroBoneEditor.Features;
+namespace NeuroStitch.Features;
 
 /// <summary>One tick in Penumbra that hides a part of a model.</summary>
 /// <param name="Name">What the tick is called.</param>

@@ -1,10 +1,8 @@
 using System.Runtime.CompilerServices;
 using Dalamud.Interface.Utility;
-using NeuroBoneEditor.Configuration.Data;
-using NeuroBoneEditor.Core.Helpers;
-using NeuroBoneEditor.Features;
+using NeuroStitch.Features;
 
-namespace NeuroBoneEditor.UI.Windows.Controls;
+namespace NeuroStitch.UI;
 
 /// <summary>
 /// The Show / hide list of a 3D view of the character. It only changes that view, never the game.

@@ -7,7 +7,7 @@ using Newtonsoft.Json.Linq;
 using Penumbra.GameData.Enums;
 using Penumbra.GameData.Files;
 
-namespace NeuroBoneEditor.Features.Sculpt;
+namespace NeuroStitch.Features.Sculpt;
 
 /// <summary>NeuroStitch: puts pieces of different mods together into one new mod. The mods they came from are not changed.</summary>
 public static partial class StitchWriter
@@ -658,7 +658,7 @@ public static partial class StitchWriter
                 ["FileVersion"] = 3,
                 ["Name"] = name.Trim().Length > 0 ? name.Trim() : "My stitch",
                 ["Author"] = "NeuroStitch",
-                ["Description"] = "Made with NeuroStitch in Neuro Bone Editor, from: " + string.Join(", ", from.Distinct()),
+                ["Description"] = "Made with Neuro Stitch, from: " + string.Join(", ", from.Distinct()),
                 ["Version"] = "1.0",
                 ["Website"] = string.Empty,
                 ["ModTags"] = new JArray("NeuroStitch"),
