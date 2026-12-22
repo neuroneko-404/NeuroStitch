@@ -105,6 +105,10 @@ public static class ModMerger
         return meta;
     }
 
+    /// <summary>A mod only gets its own files. One that points out of its folder, by mistake or not, does not get others copied, or written somewhere else.</summary>
+    private static bool IsInside(string folder, string file)
+        => Path.GetFullPath(file).StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
     private static JObject? ReadGroup(string file)
     {
         try
@@ -438,7 +442,8 @@ public static class ModMerger
             var found = new ConcurrentDictionary<string, (string File, string Hash)?>(StringComparer.OrdinalIgnoreCase);
             Parallel.ForEach(files.Select(f => ((string)f.Value!).Replace('/', '\\')).Distinct(StringComparer.OrdinalIgnoreCase), relative =>
             {
-                var file = SculptLive.AnyCase(Path.Combine(source.Folder, relative.Replace('\\', Path.DirectorySeparatorChar)));
+                var path = Path.Combine(source.Folder, relative.Replace('\\', Path.DirectorySeparatorChar));
+                var file = IsInside(source.Folder, path) ? SculptLive.AnyCase(path) : null;
                 found[relative] = file == null ? null : (file, HashOf(file));
             });
 

@@ -15,6 +15,9 @@ public static class ModelJoiner
     /// <summary>The game has room for this many materials in one model (CharacterBase.MaterialsPerSlot).</summary>
     public const int MaxMaterials = 10;
 
+    /// <summary>The game breaks models with more points than fit in this many bytes: parts vanish or shoot out as black shards.</summary>
+    public const int MaxPointBytes = 16 * 1024 * 1024;
+
     /// <summary>The materials that something visible uses. Parts that are hidden do not count.</summary>
     public static HashSet<string> UsedMaterials(MdlFile mdl)
         => Seen(mdl).Select(m => mdl.Meshes[m.Mesh].MaterialIndex).Where(m => m < mdl.Materials.Length).Select(m => mdl.Materials[m]).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -214,6 +217,9 @@ public static class ModelJoiner
             Add(b);
         if (meshes.Count == 0)
             throw new InvalidOperationException("everything in them is hidden");
+        // A single model that is this big came that way, so only joining is stopped.
+        if (second != null && vertices.Count > MaxPointBytes)
+            throw new InvalidOperationException($"together they are too detailed for the game ({vertices.Count / 1048576f:0.0} MB of points, and 16 is the most). Leave one of them out, or use a lighter version of it");
 
         var shapeMeshes = new List<MdlStructs.ShapeMeshStruct>();
         var shapeValues = new List<MdlStructs.ShapeValueStruct>();

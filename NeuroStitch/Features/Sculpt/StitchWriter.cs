@@ -153,7 +153,7 @@ public static partial class StitchWriter
 
         foreach (var (path, bytes) in into.Where(f => f.Key.EndsWith(".mtrl", StringComparison.Ordinal)).ToList())
         {
-            foreach (var texture in new MtrlFile(bytes).Textures.Select(TexturePath).Where(t => t.EndsWith(".tex", StringComparison.OrdinalIgnoreCase)))
+            foreach (var texture in TexturesOf(bytes).Select(TexturePath).Where(t => t.EndsWith(".tex", StringComparison.OrdinalIgnoreCase)))
             {
                 if (into.ContainsKey(texture.ToLowerInvariant()) || inGame(texture))
                     continue;
@@ -167,6 +167,19 @@ public static partial class StitchWriter
         }
 
         return missing.Distinct().ToList();
+    }
+
+    /// <summary>Nothing for a damaged material. That was told already when it was copied, and is no reason to stop.</summary>
+    private static MtrlFile.Texture[] TexturesOf(byte[] material)
+    {
+        try
+        {
+            return new MtrlFile(material).Textures;
+        }
+        catch (Exception)
+        {
+            return [];
+        }
     }
 
     /// <summary>
