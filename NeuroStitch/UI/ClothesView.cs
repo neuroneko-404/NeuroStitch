@@ -521,7 +521,7 @@ public sealed partial class ClothesView : IDisposable
                 try
                 {
                     DrawScene(_mesh, min, max, mouse, delta, hovered, pressed);
-                    _lit = default;
+                    (_lit, _litObject) = (default, -1);
                     _litBit = -1;
                 }
                 catch (Exception ex)
@@ -543,7 +543,7 @@ public sealed partial class ClothesView : IDisposable
                 : _stitchPage ? "Point at a piece in the list and it lights up here."
                 : _hiding ? "Click a part of the clothes to hide it."
                 : _piece == null ? "Click a piece of the clothes to edit it."
-                : _partMode ? _movePart < 0 ? "Click the part you want to move." : "Drag in the corner to move this part. Hold Shift for small steps."
+                : _partMode ? _moveSet.Length == 0 ? "Click what you want to move. Ctrl+click adds more to it." : "Drag in the corner to move what is lit up. Hold Shift for small steps."
                 : Tools.First(t => t.Tool == _tool).Help);
         NeuroStyle.Note("Experimental, keep backups. Drag next to the body, or hold Alt, to turn it. Right-drag moves it, scroll zooms.");
     }
@@ -577,7 +577,7 @@ public sealed partial class ClothesView : IDisposable
         var overGizmo = gizmo && _gizmo.IsOver(mouse);
         if (pressed && overGizmo)
         {
-            _gizmo.Press(mouse, (MovesWhole || _spot >= 0 && (!_partMode || _movePart >= 0)) && !_loading);
+            _gizmo.Press(mouse, (MovesWhole || _spot >= 0 && (!_partMode || _moveSet.Length > 0)) && !_loading);
             _tool = _gizmo.Mode switch { PoseGizmoMode.Position => SculptTool.Move, PoseGizmoMode.Rotation => SculptTool.Rotate, _ => SculptTool.Scale };
             if (_gizmo.IsDragging && MovesWhole)
                 StartMove(_piece!);
@@ -673,7 +673,7 @@ public sealed partial class ClothesView : IDisposable
             Im.Window.DrawList.Image(image.Id, min, min + new Vector2(_canvas.Rasterizer.Width, _canvas.Rasterizer.Height) / _canvas.Detail);
 
         if (gizmo)
-            _gizmo.Draw(mouse, hovered, MovesWhole || _spot >= 0 && (!_partMode || _movePart >= 0));
+            _gizmo.Draw(mouse, hovered, MovesWhole || _spot >= 0 && (!_partMode || _moveSet.Length > 0));
         if (hit != null && !_turning && !overGizmo && !_gizmo.IsDragging && !_partMode && _shaping && _piece != null)
             Im.Window.DrawList.Shape.Circle(mouse, MathF.Max(3f, Settings.BrushSize * 0.001f * _scale), new Rgba32(245, 184, 217, 220), 1.5f * ImGuiHelpers.GlobalScale);
         if (brush != null && !MovesWhole)
@@ -723,7 +723,7 @@ public sealed partial class ClothesView : IDisposable
         if (_tool == SculptTool.Grab)
             mesh.BeginGrab(hit, Settings.BrushSize * 0.001f, Settings.Mirror, groups);
         else if (_partMode && _piece != null)
-            mesh.BeginPart(_piece.SpotsOf(_movePart));
+            mesh.BeginPart(_piece.SpotsOf(_moveSet));
         else if (UsesGizmo)
             mesh.BeginTransform(hit, Settings.BrushSize * 0.001f, Settings.Mirror, groups);
         _turned = Vector3.Zero;

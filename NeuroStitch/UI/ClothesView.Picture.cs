@@ -171,7 +171,7 @@ public sealed partial class ClothesView
         (_pieces, _pieceIndices, _pieceStart, _mods) = ([], [], -1, new Dictionary<string, ModModels>());
         (_piece, _ontoPiece, _shaping, _spot, _litBit) = (null, null, false, -1, -1);
         (_lit, _pointed) = (default, default);
-        (_partMode, _movePart) = (false, -1);
+        (_partMode, _moveSet) = (false, []);
         _moves.Clear();
         _undoneMoves.Clear();
         (_nextTry, _drawFailed) = (0, false);
@@ -232,7 +232,10 @@ public sealed partial class ClothesView
         hash.Add(_itemsVersion);
         hash.Add(_piece);
         hash.Add(_shaping);
-        hash.Add(_partMode ? _movePart : -2);
+        hash.Add(_partMode);
+        foreach (var one in _moveSet)
+            hash.Add(one);
+        hash.Add(_litObject);
         hash.Add(target.Version);
         hash.Add(_lit);
         hash.Add(_litBit);
@@ -284,7 +287,7 @@ public sealed partial class ClothesView
             var piece = worn[i];
             var replaces = ReplacesSkin(piece);
             pieces.Add(new ScenePiece(piece, CopyOf(piece).Take(piece), _pieceIndices[i], piece.Shown, piece.Item.Hidden.Contains(piece.Key), piece == _piece && _shaping, piece == _piece,
-                piece == _lit.Piece ? piece.PlacesOf(_lit.Part) : _lit == default && _partMode && _movePart >= 0 && piece == _piece ? piece.PlacesOf(_movePart) : null)
+                piece == _lit.Piece ? _partMode && !_hiding && _lit.Part >= 0 ? piece.PlacesOf([(_lit.Part, _litObject)]) : piece.PlacesOf(_lit.Part) : _lit == default && _partMode && _moveSet.Length > 0 && piece == _piece ? piece.PlacesOf(_moveSet) : null)
             {
                 Skin = replaces ? CopyOf(piece.Shape).Take(piece.Shape) : null,
                 Place = replaces ? piece.Place : null,
@@ -308,7 +311,7 @@ public sealed partial class ClothesView
             OwnHidden = worn.Where(p => !p.Item.Hidden.Contains(p.Key)).Aggregate(SculptGroup.None, (all, p) => all | p.Replaces),
             HiddenBits = _hiddenBits.ToHashSet(),
             ShowChanges = _showChanges,
-            AnyLit = _lit != default || _partMode && _movePart >= 0,
+            AnyLit = _lit != default || _partMode && _moveSet.Length > 0,
             LitBody = _lit.Body,
             LitBit = _litBit,
             Look = _configuration.UISettings.PolygonLook,

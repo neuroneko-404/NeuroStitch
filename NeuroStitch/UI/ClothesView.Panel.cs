@@ -8,7 +8,12 @@ public sealed partial class ClothesView
 {
     // Move, Rotate and Scale work on one part of the piece, such as a bow, and all of it goes along.
     private bool _partMode;
-    private int _movePart = -1;
+    /// <summary>
+    /// What is moved together in "One part": parts, and for each one loose object of it, such as one of two ears, or -1 for all of it.
+    /// Never changed, only replaced, as the picture that is being drawn may still use it.
+    /// </summary>
+    private (int Part, int Object)[] _moveSet = [];
+    private int _litObject = -1;
 
     private static void Step(string title)
     {
@@ -185,20 +190,20 @@ public sealed partial class ClothesView
         using var indent = Im.Indent();
         var third = WideButton(3);
         if (NeuroStyle.Button("Brush", "modebrush", _shaping && !_partMode ? NeuroStyle.Selected : NeuroStyle.Choice, third))
-            (_shaping, _partMode, _movePart, _spot) = (true, false, -1, -1);
+            (_shaping, _partMode, _moveSet, _spot) = (true, false, [], -1);
         CtrlHelper.AddHoverText("Shape it with brushes: pull out, push in, smooth and more.");
         Im.Line.Same();
         if (NeuroStyle.Button("One part", "modepart", _partMode ? NeuroStyle.Selected : NeuroStyle.Choice, third))
         {
-            (_shaping, _partMode, _movePart, _spot, _hiding) = (true, true, -1, -1, false);
+            (_shaping, _partMode, _moveSet, _spot, _hiding) = (true, true, [], -1, false);
             if (!UsesGizmo)
                 _tool = SculptTool.Move;
         }
-        CtrlHelper.AddHoverText("Move, turn or size only one part, such as a bow or a belt. The rest stays where it is.");
+        CtrlHelper.AddHoverText("Move, turn or size only one part, such as a bow, a belt or one ear. The rest stays where it is.");
         Im.Line.Same();
         if (NeuroStyle.Button("All of it", "modewhole", MovesWhole ? NeuroStyle.Selected : NeuroStyle.Choice, third))
         {
-            (_shaping, _partMode, _movePart, _spot) = (false, false, -1, -1);
+            (_shaping, _partMode, _moveSet, _spot) = (false, false, [], -1);
             if (!UsesGizmo)
                 _tool = SculptTool.Move;
         }
@@ -206,14 +211,18 @@ public sealed partial class ClothesView
 
         if (_partMode)
         {
-            NeuroStyle.Note("Pick the part here, or click it in the view.");
-            foreach (var (part, name, attributes) in piece.Parts.Where(p => !piece.IsOff(p.Id) && !piece.ModTurnsOff(p.Attributes)).ToList())
+            NeuroStyle.Note("Click in the view for one object, such as one ear, or pick here for the set. Ctrl+click adds more.");
+            // Parts with the same name are layers of the same thing, so they are one line.
+            foreach (var layers in piece.Parts.Where(p => !piece.IsOff(p.Id) && !piece.ModTurnsOff(p.Attributes)).GroupBy(p => p.Name).ToList())
             {
-                var index = Array.FindIndex(piece.Part.PartNames, p => p.Id == part);
-                if (NeuroStyle.Button(name, $"part{part}", index == _movePart ? NeuroStyle.Selected : NeuroStyle.Choice, WideButton(1)))
+                var index = Array.FindIndex(piece.Part.PartNames, p => p.Name == layers.Key);
+                var isPicked = _moveSet.Any(m => m.Part == index);
+                if (NeuroStyle.Button(layers.Key, $"part{layers.First().Id}", isPicked ? NeuroStyle.Selected : NeuroStyle.Choice, WideButton(1)))
                     PickPart(piece, index);
                 if (Im.Item.Hovered())
-                    _lit = (piece, index, SculptGroup.None);
+                    (_lit, _litObject) = ((piece, index, SculptGroup.None), -1);
+                if (isPicked)
+                    DrawObjects(piece, index);
             }
         }
 
@@ -235,6 +244,30 @@ public sealed partial class ClothesView
         CtrlHelper.AddHoverText("Undoes moving, turning and sizing the whole piece.\nChanges made with the brushes stay.");
     }
 
+    /// <summary>Under the picked part: all of it, or only one of the loose objects in it.</summary>
+    private void DrawObjects(SculptPiece piece, int part)
+    {
+        const int inRow = 4;
+        var names = piece.ObjectsOf(part).Names;
+        // With very many, clicking in the view is the only way that makes sense.
+        if (names.Length is < 2 or > 11)
+            return;
+
+        using var id = Im.Id.Push("objects"u8);
+        using var indent = Im.Indent();
+        var width = WideButton(names.Length == 2 ? 3 : inRow);
+        for (var i = -1; i < names.Length; i++)
+        {
+            if (i >= 0 && (i + 1) % inRow != 0)
+                Im.Line.Same();
+            if (NeuroStyle.Button(i < 0 ? "All" : names[i], $"object{i}", _moveSet.Contains((part, i)) ? NeuroStyle.Selected : NeuroStyle.Choice, width))
+                PickPart(piece, part, i);
+            CtrlHelper.AddHoverText(i < 0 ? "Move the whole set together, such as both ears." : "Move only this one. It lights up in the view.\nCtrl+click to add it to what you picked already.\nLeft and right are those of your character.");
+            if (Im.Item.Hovered())
+                (_lit, _litObject) = ((piece, part, SculptGroup.None), i);
+        }
+    }
+
     /// <summary>Picks a piece and gets the brushes ready for it.</summary>
     private void EditPiece(SculptPiece piece)
     {
@@ -242,11 +275,21 @@ public sealed partial class ClothesView
         (_shaping, _hiding) = (true, false);
     }
 
-    /// <summary>Picks a part to move, turn and size.</summary>
-    private void PickPart(SculptPiece piece, int part)
+    /// <summary>Picks a part to move, turn and size. With Ctrl held it is added to what was picked already, or taken out again.</summary>
+    /// <param name="part">Counted as in the part names of the model. The first one with its name stands for all its layers.</param>
+    /// <param name="thing">One loose object of it, or -1 for all of them.</param>
+    private void PickPart(SculptPiece piece, int part, int thing = -1)
     {
-        _movePart = part;
-        _spot = part < 0 ? -1 : Array.IndexOf(piece.SpotsOf(part), true);
+        part = Array.FindIndex(piece.Part.PartNames, p => p.Name == piece.Part.PartNames[part].Name);
+        var one = (part, thing);
+        if (!Im.Io.KeyControl)
+            _moveSet = [one];
+        else if (_moveSet.Contains(one))
+            _moveSet = _moveSet.Where(m => m != one).ToArray();
+        else
+            // All of a part and one object of it do not go together.
+            _moveSet = _moveSet.Where(m => m.Part != part || thing >= 0 && m.Object >= 0).Append(one).ToArray();
+        _spot = _moveSet.Length == 0 ? -1 : Array.IndexOf(piece.SpotsOf(_moveSet), true);
         if (!UsesGizmo)
             _tool = SculptTool.Move;
     }

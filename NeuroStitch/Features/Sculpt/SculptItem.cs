@@ -257,20 +257,123 @@ public sealed class SculptPiece
         return found;
     }
 
-    /// <summary>The spots of <see cref="Shape"/> that belong to a part, counted as in <see cref="PlacesOf"/>.</summary>
-    public bool[] SpotsOf(int part)
+    /// <summary>Which places belong to a set of objects that is moved together.</summary>
+    /// <param name="set">A part with all its layers, and one of its <see cref="ObjectsOf"/>, or -1 for all of them.</param>
+    public bool[] PlacesOf(IEnumerable<(int Part, int Object)> set)
     {
-        var (places, spots) = (PlacesOf(part), new bool[Shape.Base.Length]);
+        var found = new bool[Places.Length];
+        foreach (var (part, thing) in set)
+        {
+            var of = ObjectsOf(part).Of;
+            for (var v = 0; v < found.Length; v++)
+                found[v] |= of[v] >= 0 && (thing < 0 || of[v] == thing);
+        }
+
+        return found;
+    }
+
+    /// <summary>The spots of <see cref="Shape"/> that belong to a set, as in <see cref="PlacesOf(IEnumerable{ValueTuple{int, int}})"/>.</summary>
+    public bool[] SpotsOf(IEnumerable<(int Part, int Object)> set)
+    {
+        var (places, spots) = (PlacesOf(set), new bool[Shape.Base.Length]);
         for (var v = 0; v < places.Length; v++)
             spots[Spots[v]] |= places[v];
         return spots;
     }
 
-    /// <summary>The part closest to a place in the view.</summary>
-    public (int Part, float Distance) PartAt(Vector3 seen)
+    private readonly Dictionary<string, (string[] Names, int[] Of)> _objects = new();
+
+    /// <summary>
+    /// The loose objects a part is made of, such as the two ears that a mod has in one part. Parts with the same name are layers of the same thing,
+    /// such as the skin and the fur of an ear, so an object has all layers.
+    /// </summary>
+    /// <returns>A short name for each object, and for every place which object it is, or -1 if it is another part.</returns>
+    public (string[] Names, int[] Of) ObjectsOf(int part)
+    {
+        var name = Part.PartNames[part].Name;
+        return _objects.TryGetValue(name, out var known) ? known : _objects[name] = FindObjects(name);
+    }
+
+    // Things closer together than this belong together, such as the loose hairs of one ear.
+    private const float ObjectGap = 0.005f;
+
+    private (string[] Names, int[] Of) FindObjects(string name)
     {
         _ = Shown;
-        var (found, best) = (-1, float.MaxValue);
+        var (parent, used) = (new int[Places.Length], new bool[Places.Length]);
+        for (var v = 0; v < parent.Length; v++)
+            parent[v] = v;
+
+        int Root(int v)
+        {
+            while (parent[v] != v)
+                v = parent[v] = parent[parent[v]];
+            return v;
+        }
+
+        for (var i = 0; i + 2 < _corners.Length; i += 3)
+        {
+            if (Part.PartNames[Part.TriangleParts[i / 3]].Name != name)
+                continue;
+
+            var (a, b, c) = (_corners[i], _corners[i + 1], _corners[i + 2]);
+            (used[a], used[b], used[c]) = (true, true, true);
+            parent[Root(a)] = Root(b);
+            parent[Root(b)] = Root(c);
+        }
+
+        // As the maker placed them, so what was moved apart or together stays the same object.
+        var cells = new Dictionary<(int X, int Y, int Z), int>();
+        for (var v = 0; v < used.Length; v++)
+        {
+            if (!used[v])
+                continue;
+
+            var at = Part.Positions[v] / ObjectGap;
+            var cell = ((int)MathF.Floor(at.X), (int)MathF.Floor(at.Y), (int)MathF.Floor(at.Z));
+            if (!cells.TryAdd(cell, v))
+                parent[Root(v)] = Root(cells[cell]);
+        }
+
+        foreach (var (cell, v) in cells)
+        {
+            for (var x = -1; x <= 1; x++)
+            for (var y = -1; y <= 1; y++)
+            for (var z = -1; z <= 1; z++)
+            {
+                if (cells.TryGetValue((cell.X + x, cell.Y + y, cell.Z + z), out var other))
+                    parent[Root(v)] = Root(other);
+            }
+        }
+
+        var groups = Enumerable.Range(0, used.Length).Where(v => used[v]).GroupBy(Root)
+            .Select(g => (Places: g.ToList(), Middle: g.Aggregate(Vector3.Zero, (sum, v) => sum + Part.Positions[v]) / g.Count())).OrderByDescending(g => g.Places.Count).ToList();
+        var of = new int[used.Length];
+        Array.Fill(of, -1);
+        if (groups.Count == 0)
+            return ([], of);
+
+        // Crumbs, such as one loose hair, go with the closest real object.
+        var real = groups.Where(g => g.Places.Count * 12 >= groups[0].Places.Count).OrderByDescending(g => g.Middle.X).ToList();
+        foreach (var group in groups)
+        {
+            var into = real.FindIndex(r => r.Places == group.Places);
+            if (into < 0)
+                into = Enumerable.Range(0, real.Count).MinBy(r => Vector3.DistanceSquared(real[r].Middle, group.Middle));
+            foreach (var v in group.Places)
+                of[v] = into;
+        }
+
+        // Left and right are those of the character.
+        var sides = real.Count == 2 && real[0].Middle.X > 0.002f && real[1].Middle.X < -0.002f;
+        return (sides ? ["Left", "Right"] : Enumerable.Range(1, real.Count).Select(n => $"{n}").ToArray(), of);
+    }
+
+    /// <summary>The part closest to a place in the view, and which of its <see cref="ObjectsOf"/>.</summary>
+    public (int Part, int Object, float Distance) PartAt(Vector3 seen)
+    {
+        _ = Shown;
+        var (found, corner, best) = (-1, -1, float.MaxValue);
         var off = Part.PartNames.Select(p => IsOff(p.Id) || ModTurnsOff(p.Attributes)).ToArray();
         for (var t = 0; t < Part.TriangleParts.Length; t++)
         {
@@ -281,10 +384,10 @@ public sealed class SculptPiece
             var share = Triangle.ClosestShare(seen, a, b, c);
             var distance = Vector3.Distance(seen, a * share.X + b * share.Y + c * share.Z);
             if (distance < best)
-                (found, best) = (Part.TriangleParts[t], distance);
+                (found, corner, best) = (Part.TriangleParts[t], _corners[t * 3], distance);
         }
 
-        return (found, best);
+        return (found, found < 0 ? -1 : ObjectsOf(found).Of[corner], best);
     }
 
     /// <summary>The spot of the clothes closest to a place in the view, on the side turned towards the viewer. -1 if nothing is near.</summary>

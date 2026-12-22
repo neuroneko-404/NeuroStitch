@@ -46,7 +46,7 @@ public sealed partial class ClothesView
     /// <summary>The clothes to look at once they are loaded.</summary>
     private Guid _focus;
 
-    private (Vector3 Seen, SculptPiece? Piece, int Part) _pointed;
+    private (Vector3 Seen, SculptPiece? Piece, int Part, int Object) _pointed;
 
     private bool MovesWhole
         => _piece != null && !_shaping;
@@ -472,12 +472,12 @@ public sealed partial class ClothesView
 
         if (place != _pointed.Seen)
         {
-            _pointed = (place, null, -1);
+            _pointed = (place, null, -1, -1);
             var best = 0.004f;
             foreach (var piece in _pieces.Where(p => !p.Item.Hidden.Contains(p.Key) && (!_partMode || _hiding || p == _piece)))
             {
                 if (piece.PartAt(place) is { Part: >= 0 } found && found.Distance < best)
-                    (best, _pointed) = (found.Distance, (place, piece, found.Part));
+                    (best, _pointed) = (found.Distance, (place, piece, found.Part, found.Object));
             }
         }
 
@@ -485,6 +485,9 @@ public sealed partial class ClothesView
             return;
 
         var (part, name, _) = target.Part.PartNames[_pointed.Part];
+        var one = _partMode && !_hiding;
+        if (one && target.ObjectsOf(_pointed.Part).Names is { Length: > 1 } names)
+            name += names.Length == 2 && names[0] == "Left" ? $" ({names[_pointed.Object].ToLowerInvariant()})" : " (this one)";
         if (pressed)
         {
             if (_hiding)
@@ -494,7 +497,7 @@ public sealed partial class ClothesView
             }
             else if (_partMode)
             {
-                PickPart(target, _pointed.Part);
+                PickPart(target, _pointed.Part, target.ObjectsOf(_pointed.Part).Names.Length > 1 ? _pointed.Object : -1);
             }
             else
             {
@@ -503,8 +506,8 @@ public sealed partial class ClothesView
         }
         else
         {
-            Im.Tooltip.Set(_hiding ? $"Click to hide: {name}" : _partMode ? $"Click to move: {name}" : $"Click to edit: {target.Label}");
-            _lit = (target, _hiding || _partMode ? _pointed.Part : -1, SculptGroup.None);
+            Im.Tooltip.Set(_hiding ? $"Click to hide: {name}" : _partMode ? $"Click to move: {name}\nCtrl+click: add it to what you picked" : $"Click to edit: {target.Label}");
+            (_lit, _litObject) = ((target, _hiding || _partMode ? _pointed.Part : -1, SculptGroup.None), one ? _pointed.Object : -1);
         }
     }
 
@@ -1024,7 +1027,7 @@ public sealed partial class ClothesView
     }
 
     private void Pick(SculptPiece? piece)
-        => (_piece, _spot, _shaping, _partMode, _movePart) = (piece, -1, false, false, -1);
+        => (_piece, _spot, _shaping, _partMode, _moveSet) = (piece, -1, false, false, []);
 
     // A shape made with the brushes that is being packed in the background, to be saved after that.
     private (SculptPiece Piece, Task<string> Pack)? _storing;
@@ -1365,7 +1368,7 @@ public sealed partial class ClothesView
         _spot = -1;
         _pointed = default;
         _shaping &= _piece != null;
-        _movePart = -1;
+        _moveSet = [];
         _partMode &= _shaping;
         _pieceStart = -1;
         _itemsVersion++;
