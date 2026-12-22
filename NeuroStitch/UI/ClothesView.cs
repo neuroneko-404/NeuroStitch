@@ -295,12 +295,12 @@ public sealed partial class ClothesView : IDisposable
         }
         CtrlHelper.AddHoverText("Pressed Undo too often? This brings the change back.");
 
-        using (Im.Disabled(target == null || _loading || _painting || MovesWhole))
+        using (Im.Disabled(target is not { IsChanged: true } || _loading || _painting || MovesWhole))
         {
             if (Im.Button("Start over##clear"u8, WideButton(1)) && target!.Clear())
                 SaveShape();
         }
-        CtrlHelper.AddHoverText("Removes everything you did to this piece with the brushes and by moving parts.\nPressed it by accident? Use Undo.");
+        CtrlHelper.AddHoverText("Removes what you did to this piece with the brushes and by moving parts, as far as it is not saved in the mod.\nPressed it by accident? Use Undo.");
 
     }
 

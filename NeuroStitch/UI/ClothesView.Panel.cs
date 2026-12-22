@@ -228,6 +228,8 @@ public sealed partial class ClothesView
 
         Im.Line.Spacing();
         DrawBrush();
+        if (item.Mod.Length == 0)
+            DrawWornVersions(piece);
         if (!MovesWhole)
             return;
 
@@ -242,6 +244,46 @@ public sealed partial class ClothesView
             }
         }
         CtrlHelper.AddHoverText("Undoes moving, turning and sizing the whole piece.\nChanges made with the brushes stay.");
+    }
+
+    private readonly Dictionary<string, SculptItem?> _wornMods = new();
+
+    /// <summary>For a piece you wear that has versions saved in its mod: which one to wear, or the original.</summary>
+    private void DrawWornVersions(SculptPiece piece)
+    {
+        if (_sources is not { } sources || SculptLive.ModOf(sources, piece.Source.File) is not { } folder)
+            return;
+
+        if (!_wornMods.TryGetValue(folder, out var mod))
+        {
+            try
+            {
+                mod = _live.Mods().TryGetValue(folder, out var name) ? new SculptItem { Mod = folder, Name = name } : null;
+            }
+            catch (Exception ex)
+            {
+                mod = null;
+                _logger.Debug($"Asking Penumbra for the name of {folder} failed: {ex.Message}");
+            }
+
+            _wornMods[folder] = mod;
+        }
+
+        if (mod == null || FitsOf(mod) is not { Options.Count: > 0 } fits)
+            return;
+
+        using var id = Im.Id.Push("wornversions"u8);
+        Im.Line.Spacing();
+        NeuroStyle.Note("You saved this in the mod before. Pick what to wear:");
+        foreach (var option in fits.Options.Prepend(ModOptionWriter.Off))
+        {
+            var original = option == ModOptionWriter.Off;
+            if (NeuroStyle.Button(original ? "The original" : option, $"worn{option}", fits.On == option ? NeuroStyle.Selected : NeuroStyle.Choice, WideButton(1)) && fits.On != option)
+                ChangeMod(mod, () => _live.TurnOn(sources, mod, option));
+            CtrlHelper.AddHoverText(original
+                ? "Goes back to the clothes as the maker made them.\nYour saved version stays in the mod, so you can pick it again."
+                : "Wears the version you saved in the mod.");
+        }
     }
 
     /// <summary>Under the picked part: all of it, or only one of the loose objects in it.</summary>
