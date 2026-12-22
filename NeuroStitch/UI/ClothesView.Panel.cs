@@ -95,8 +95,23 @@ public sealed partial class ClothesView
         {
             using (Im.Disabled(!ready || !item.IsChanged))
             {
-                if (NeuroStyle.Button("Save in the mod", "savemod", NeuroStyle.Selected, WideButton(1) with { Y = NeuroStyle.TallButton }))
-                    AddToMod(preset, pieces);
+                // A version from before is not in the view, so saving would replace it with only what was changed now.
+                var old = SculptLive.OptionName(preset);
+                var replaces = !preset.SavedOnce && FitsOf(item)?.Options.Contains(old) == true;
+                var sure = _sure.Id == $"save{preset.Id}" && Environment.TickCount64 < _sure.Until;
+                if (NeuroStyle.Button(replaces && sure ? "Replace the old one. Sure?" : "Save in the mod", "savemod", NeuroStyle.Selected, WideButton(1) with { Y = NeuroStyle.TallButton }))
+                {
+                    if (!replaces || NeuroStyle.SureToDelete(sure))
+                    {
+                        _sure = default;
+                        AddToMod(preset, pieces);
+                    }
+                    else
+                    {
+                        _sure = ($"save{preset.Id}", Environment.TickCount64 + 5000);
+                        _itemMessage = $"\"{old}\" is in the mod already, and its changes are not in this view. Click again to replace it, or use Save as a new version to keep both.";
+                    }
+                }
             }
             CtrlHelper.AddHoverText($"Saves the clothes the way you see them now as an option of the mod, and turns it on.\nIn Penumbra it is under \"{ModOptionWriter.GroupName}\": pick Off there to get the original back.\n\nIt works without this plugin too, and the maker's own files are never changed.");
         }
@@ -132,7 +147,7 @@ public sealed partial class ClothesView
         }
         CtrlHelper.AddHoverText("Puts these clothes back to how the mod has them: brush changes, moved and hidden parts. Click twice.\nWhat you already saved in the mod stays there.");
 
-        var unsaved = item.IsChanged && (!inMod || FitsOf(item)?.Options.Contains(SculptLive.OptionName(preset)) != true);
+        var unsaved = item.IsChanged && (!inMod || !preset.SavedOnce || preset.ChangedSince || FitsOf(item)?.Options.Contains(SculptLive.OptionName(preset)) != true);
         var asking = _sure.Id == $"away{preset.Id}" && Environment.TickCount64 < _sure.Until;
         if (NeuroStyle.Button(asking ? "Not saved in the mod. Sure?" : "Done, put away", "putaway", asking ? NeuroStyle.Selected : NeuroStyle.Choice, WideButton(1)))
         {

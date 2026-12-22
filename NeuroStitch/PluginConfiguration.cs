@@ -56,6 +56,9 @@ public sealed class PluginConfiguration
     private readonly string _file;
     private readonly Saved _saved = new();
 
+    /// <summary>The settings could not be read, so these are new ones.</summary>
+    public bool WasDamaged { get; }
+
     public UISettingsEntries UISettings
         => _saved.UI;
 
@@ -69,10 +72,11 @@ public sealed class PluginConfiguration
         try
         {
             if (File.Exists(_file))
-                _saved = JsonConvert.DeserializeObject<Saved>(File.ReadAllText(_file)) ?? new Saved();
+                _saved = JsonConvert.DeserializeObject<Saved>(File.ReadAllText(_file)) ?? throw new InvalidDataException("The file is empty.");
         }
         catch (Exception ex)
         {
+            WasDamaged = true;
             logger.Error($"Could not load the settings: {ex}");
             // The next save writes over it.
             File.Copy(_file, _file + ".damaged", true);

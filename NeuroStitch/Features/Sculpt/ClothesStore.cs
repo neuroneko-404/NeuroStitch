@@ -15,6 +15,12 @@ public sealed class ClothesPreset
 
     /// <summary>The fit in the mod that these clothes are saved to. Null to use <see cref="Name"/>.</summary>
     public string? FitName { get; set; }
+
+    /// <summary>These clothes were saved in the mod since they were opened, so what is in the mod was made here.</summary>
+    public bool SavedOnce { get; set; }
+
+    /// <summary>Something was changed after that.</summary>
+    public bool ChangedSince { get; set; }
 }
 
 /// <summary>
@@ -34,13 +40,20 @@ public sealed class ClothesStore
         _folder = Path.Combine(pi.GetPluginConfigDirectory(), "clothes");
         TakeFromBoneEditor(pi, configuration);
         Load();
+        if (configuration.WasDamaged)
+        {
+            // It is not known any more what was open, and nothing may get lost.
+            configuration.Editor.OpenClothes = Presets.Select(p => p.Id).ToList();
+            configuration.Save();
+        }
+
         Tidy(configuration.Editor);
     }
 
     /// <summary>Clothes used to be edited in the Neuro Bone Editor. What was still open there is opened here, once. The files there stay.</summary>
     private void TakeFromBoneEditor(IDalamudPluginInterface pi, PluginConfiguration configuration)
     {
-        if (configuration.Editor.LookedInBoneEditor)
+        if (configuration.Editor.LookedInBoneEditor || configuration.WasDamaged)
             return;
 
         try
@@ -125,7 +138,7 @@ public sealed class ClothesStore
         if (!Presets.Contains(preset))
             return;
 
-        var copy = new ClothesPreset { Version = preset.Version, Id = preset.Id, Name = preset.Name, Item = preset.Item.Copy(), FitName = preset.FitName };
+        var copy = new ClothesPreset { Version = preset.Version, Id = preset.Id, Name = preset.Name, Item = preset.Item.Copy(), FitName = preset.FitName, SavedOnce = preset.SavedOnce, ChangedSince = preset.ChangedSince };
         lock (_waiting)
         {
             _waiting[preset.Id] = copy;

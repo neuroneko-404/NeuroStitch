@@ -623,8 +623,9 @@ public sealed partial class ClothesView
 
     private void SaveToggles(ClothesPreset preset, SculptItem item, List<SculptPiece> pieces)
     {
-        // Only when these clothes have a fit in the mod: its hidden parts are cut out, and a toggle has to be able to show them.
-        var hasFit = FitsOf(item)?.Options.Contains(SculptLive.OptionName(preset)) == true;
+        // Only when these clothes were saved in the mod from here: their hidden parts are cut out, and a toggle has to be able to show them.
+        // An older version in the mod can have changes that are not in the view, so that one is never written over.
+        var hasFit = preset.SavedOnce && FitsOf(item)?.Options.Contains(SculptLive.OptionName(preset)) == true;
         if (item.SwitchParts.Count == 0)
         {
             var hides = pieces.Any(p => p.Parts.Any(n => p.IsOff(n.Id)));
@@ -811,7 +812,7 @@ public sealed partial class ClothesView
     private void UseGameOptions(ClothesPreset preset, SculptItem item)
     {
         item.Options = PenumbraOptions(item) ?? new();
-        Save(preset);
+        _clothes.Save(preset);
         LoadItems();
     }
 
@@ -826,7 +827,7 @@ public sealed partial class ClothesView
             else if (preset != null && group != null && options != null && _mods.TryGetValue(item.Mod, out var mod) && mod.Groups.Any(g => g.Name == group))
             {
                 item.Options[group] = options;
-                Save(preset);
+                _clothes.Save(preset);
                 LoadItems();
             }
         }
@@ -1150,6 +1151,8 @@ public sealed partial class ClothesView
             _modSwitches.Remove(item.Mod);
             LoadItems(true);
             FindModsWithFits();
+            (preset.SavedOnce, preset.ChangedSince) = (true, false);
+            _clothes.Save(preset);
             return true;
         }
         catch (Exception ex)
@@ -1248,7 +1251,7 @@ public sealed partial class ClothesView
             var now = changed;
             ChangePenumbra(item, () => _live.SetOptions(_sources!, item, groupName, now));
             item.Options[group.Name] = changed;
-            Save(preset);
+            _clothes.Save(preset);
             LoadItems();
         }
     }
@@ -1485,8 +1488,10 @@ public sealed partial class ClothesView
     private ClothesPreset? ClothesOf(SculptItem item)
         => _clothes.Presets.FirstOrDefault(c => c.Item == item);
 
+    /// <summary>For changes to the clothes themselves, which are not in the mod yet.</summary>
     private void Save(ClothesPreset preset)
     {
+        preset.ChangedSince = true;
         _clothes.Save(preset);
     }
 }
