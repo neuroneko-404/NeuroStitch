@@ -15,6 +15,8 @@ public sealed class MainWindow : LunaWindow, IDisposable
         Settings,
     }
 
+    private static readonly Vector2 MinimumSize = new(700, 675);
+
     private readonly PluginConfiguration _configuration;
     private readonly ClothesView _view;
     private readonly MergeView _merge;
@@ -30,16 +32,22 @@ public sealed class MainWindow : LunaWindow, IDisposable
         : base($"Neuro Stitch {Version}###NeuroStitchMain")
     {
         (_configuration, _view, _merge, _framework) = (configuration, view, merge, framework);
-        SizeConstraints = new WindowSizeConstraints
-        {
-            MinimumSize = new Vector2(700, 675),
-            MaximumSize = Im.Viewport.Main.Size,
-        };
         IsOpen = configuration.UISettings.OpenWindowAtStart;
     }
 
     public void Dispose()
         => _disposed = true;
+
+    /// <summary>As big as the game is now. At the start of the game its window is often still small, and it can move to another screen later.</summary>
+    public override void PreOpenCheck()
+    {
+        base.PreOpenCheck();
+        SizeConstraints = new WindowSizeConstraints
+        {
+            MinimumSize = MinimumSize,
+            MaximumSize = Vector2.Max(MinimumSize, Im.Viewport.Main.Size),
+        };
+    }
 
     public override void Draw()
     {
