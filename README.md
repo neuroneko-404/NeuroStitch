@@ -18,7 +18,7 @@ Open it in the game with `/neurostitch`. You need [Penumbra](https://github.com/
 - Brush clothes: pull out, push in, smooth and more
 - Move, turn or resize parts, like a bow or one ear
 - Hide parts and make toggles for them
-- Stitch pieces of different mods into one new mod
+- Stitch pieces of different mods, or merge whole mods and upscales, into one new mod
 - Saves in the mod, so it works in Penumbra without the plugin
 
 ### [Neuro Bone Editor](https://github.com/neuroneko-404/NeuroBoneEditor): for your body
