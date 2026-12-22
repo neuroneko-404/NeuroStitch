@@ -11,11 +11,13 @@ public sealed class MainWindow : LunaWindow, IDisposable
     {
         Edit,
         Stitch,
+        Merge,
         Settings,
     }
 
     private readonly PluginConfiguration _configuration;
     private readonly ClothesView _view;
+    private readonly MergeView _merge;
     private readonly Dalamud.Plugin.Services.IFramework _framework;
     private Page _page;
     private int _closed;
@@ -24,10 +26,10 @@ public sealed class MainWindow : LunaWindow, IDisposable
     public static string Version
         => Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? string.Empty;
 
-    public MainWindow(PluginConfiguration configuration, ClothesView view, Dalamud.Plugin.Services.IFramework framework)
+    public MainWindow(PluginConfiguration configuration, ClothesView view, MergeView merge, Dalamud.Plugin.Services.IFramework framework)
         : base($"Neuro Stitch {Version}###NeuroStitchMain")
     {
-        (_configuration, _view, _framework) = (configuration, view, framework);
+        (_configuration, _view, _merge, _framework) = (configuration, view, merge, framework);
         SizeConstraints = new WindowSizeConstraints
         {
             MinimumSize = new Vector2(700, 675),
@@ -45,12 +47,15 @@ public sealed class MainWindow : LunaWindow, IDisposable
         Im.Line.Same();
         DrawPageButton(Page.Stitch, "Stitch", "Put pieces of different mods together into one new mod.");
         Im.Line.Same();
+        DrawPageButton(Page.Merge, "Merge mods", "Put a mod and its upscales together into one mod with options for all bodies.");
+        Im.Line.Same();
         DrawPageButton(Page.Settings, "Settings", "Settings of Neuro Stitch.");
         Im.Separator();
         switch (_page)
         {
             case Page.Edit: _view.DrawEditPage(); break;
             case Page.Stitch: _view.DrawStitchPage(); break;
+            case Page.Merge: _merge.Draw(); break;
             default: DrawSettings(); break;
         }
     }

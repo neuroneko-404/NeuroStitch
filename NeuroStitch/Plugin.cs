@@ -20,6 +20,8 @@ public sealed class Plugin : IDalamudPlugin
                 .AddSingleton<ClothesStore>()
                 .AddSingleton<SculptLive>()
                 .AddSingleton<ClothesView>()
+                .AddSingleton<Features.Merge.MergeLive>()
+                .AddSingleton<MergeView>()
                 .AddSingleton<MainWindow>()
                 .AddSingleton<WindowManager>();
             _services.AddDalamudServices(pluginInterface);
