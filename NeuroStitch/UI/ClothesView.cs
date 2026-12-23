@@ -111,7 +111,7 @@ public sealed partial class ClothesView : IDisposable
             _hiding = false;
             Pick(null);
             // The hair you wear is only a piece while stitching.
-            if (_mesh != null && OpenClothes.Any(c => c.Item.Mod.Length == 0))
+            if (_mesh != null && Settings.OpenClothes.Any(id => _clothes.Find(id)?.Item.Mod.Length == 0))
                 LoadItems(true);
         }
 
@@ -120,6 +120,9 @@ public sealed partial class ClothesView : IDisposable
             DrawWarning();
             return;
         }
+
+        if (_startBlank && !_moving && !_painting && !IsBusy)
+            PutAside();
 
         if (_loaded is { } loaded)
         {
@@ -189,7 +192,7 @@ public sealed partial class ClothesView : IDisposable
         Im.TextWrapped("1. Your Penumbra mod folder. You can find where it is in the Penumbra settings, under Root Directory."u8);
         Im.TextWrapped("2. The pluginConfigs folder inside your XIVLauncher folder. On Windows that is %appdata%\\XIVLauncher."u8);
         Im.Line.Spacing();
-        Im.TextWrapped("If something looks wrong: untick Try on, or turn this plugin off. Then your normal clothes come back."u8);
+        Im.TextWrapped("If something looks wrong: press Take it off again, or turn this plugin off. Then your normal clothes come back."u8);
         Im.Line.Spacing();
         CtrlHelper.Checkbox("I made a backup, and I know this is experimental", ref _madeBackup);
         using (Im.Disabled(!_madeBackup))

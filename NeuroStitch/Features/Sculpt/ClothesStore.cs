@@ -25,7 +25,7 @@ public sealed class ClothesPreset
 
 /// <summary>
 /// The clothes that are being worked on: one file each in their own "clothes" folder, so they are still there after a restart.
-/// They go once they are put away. What is finished is saved in the mod itself.
+/// They go once they are put away or have nothing unsaved when the window opens again. What is finished is saved in the mod itself.
 /// </summary>
 public sealed class ClothesStore
 {
@@ -216,9 +216,23 @@ public sealed class ClothesStore
     }
 
     private static bool IsUsed(ClothesPreset preset, PluginConfiguration.EditorSettings settings)
-        => settings.OpenClothes.Contains(preset.Id) || settings.ShownClothes.Contains(preset.Id);
+        => settings.OpenClothes.Contains(preset.Id) || settings.ShownClothes.Contains(preset.Id) || settings.Unfinished.Contains(preset.Id);
 
-    /// <summary>Forgets clothes that are not open and not on the character anymore.</summary>
+    /// <summary>Nothing is open any more. What has changes that are not in the mod yet is kept, to go on with later.</summary>
+    public void PutAside(PluginConfiguration.EditorSettings settings)
+    {
+        foreach (var preset in settings.OpenClothes.Select(Find).OfType<ClothesPreset>())
+        {
+            if (preset.Item.IsChanged && (!preset.SavedOnce || preset.ChangedSince || preset.Item.Mod.Length == 0 || settings.ShownClothes.Contains(preset.Id)) && !settings.Unfinished.Contains(preset.Id))
+                settings.Unfinished.Add(preset.Id);
+        }
+
+        settings.OpenClothes.Clear();
+        settings.Unfinished.RemoveAll(id => Find(id) == null);
+        Tidy(settings);
+    }
+
+    /// <summary>Forgets clothes that are not open and not on the character anymore, except those with changes that are not saved in the mod.</summary>
     public void Tidy(PluginConfiguration.EditorSettings settings)
     {
         foreach (var preset in Presets.Where(p => !IsUsed(p, settings)).ToList())

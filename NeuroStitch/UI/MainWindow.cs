@@ -107,6 +107,13 @@ public sealed class MainWindow : LunaWindow, IDisposable
     public void OpenSettings()
         => (IsOpen, _page) = (true, Page.Settings);
 
+    /// <summary>Only opening the window starts blank. Going to another tab and back keeps everything.</summary>
+    public override void OnOpen()
+    {
+        base.OnOpen();
+        _view.StartBlank();
+    }
+
     /// <summary>Closed for a moment: the 3D view lets go of all models.</summary>
     public override void OnClose()
     {

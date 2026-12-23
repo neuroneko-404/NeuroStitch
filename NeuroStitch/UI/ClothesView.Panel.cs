@@ -18,6 +18,47 @@ public sealed partial class ClothesView
     private (int Part, int Object)[] _moveSet = [];
     private int _litObject = -1;
 
+    /// <summary>Whether the list of mods opened by itself already since nothing is open.</summary>
+    private bool _offered;
+
+    private bool _startBlank = true;
+
+    /// <summary>The window opens: with a bare body, whatever was in the view before.</summary>
+    public void StartBlank()
+        => _startBlank = true;
+
+    private void PutAside()
+    {
+        _startBlank = false;
+        TakeStored(true);
+        Pick(null);
+        (_hiding, _choosing, _offered) = (false, false, false);
+        _clothes.PutAside(Settings);
+        _configuration.Save();
+        LoadItems();
+    }
+
+    /// <summary>What was changed before and not saved in its mod: one click brings it back.</summary>
+    private void DrawUnfinished()
+    {
+        var unfinished = Settings.Unfinished.Select(_clothes.Find).OfType<ClothesPreset>().ToList();
+        if (unfinished.Count == 0)
+            return;
+
+        Im.Line.Spacing();
+        NeuroStyle.Note("Changed before, not saved yet:");
+        using var wait = Im.Disabled(_mesh == null || _sources == null || _loading || _painting);
+        foreach (var preset in unfinished)
+        {
+            if (NeuroStyle.Button($"Go on with {preset.Name}", $"goon{preset.Id}", NeuroStyle.Choice, WideButton(1)))
+            {
+                (_choosing, _focus) = (false, preset.Id);
+                Open(preset, true);
+            }
+            CtrlHelper.AddHoverText($"{preset.Name}\nOpens it with the changes you made. Do not need them? Open it and press Done, put away.");
+        }
+    }
+
     private static void Step(string title)
     {
         using (Im.Color.Push(ImGuiColor.Text, NeuroStyle.Selected))
@@ -28,17 +69,22 @@ public sealed partial class ClothesView
     {
         NeuroStyle.Note("Change clothes from your mods by hand, and save them in the mod.");
         Im.Line.Spacing();
-        Step("1. Open a mod");
-        var half = WideButton(2);
+        var none = OpenClothes.Count == 0;
+        Step(none ? "1. Pick the mod you want to change" : "1. Open a mod");
         using (Im.Disabled(_mesh == null || _sources == null || _loading || _painting))
         {
-            if (NeuroStyle.Button(_choosing ? "Close list" : "Load a mod", "loadmod", NeuroStyle.Clipboard, half))
+            // With nothing open there is only a bare body in the view, so the list is there right away. Once closed it stays closed.
+            if (!none)
+                _offered = false;
+            else if (!_offered && !_choosing && _mesh != null && _sources != null && !_loading)
+            {
+                _offered = true;
                 ToggleList();
-            CtrlHelper.AddHoverText("Pick a mod from the list. You do not have to wear it.\nYou see it the way the maker made it.");
-            Im.Line.Same();
-            if (NeuroStyle.Button("Me in game", "loadworn", NeuroStyle.Clipboard, half))
-                AddItem(string.Empty, "What I wear");
-            CtrlHelper.AddHoverText("Shows the clothes you have on in the game right now.\nChanged something in the game? Press it again.\n\nUse Load a mod instead if you want to save in the mod.");
+            }
+
+            if (NeuroStyle.Button(_choosing ? "Close list" : "Load a mod", "loadmod", none && !_choosing ? NeuroStyle.Selected : NeuroStyle.Clipboard, WideButton(1)))
+                ToggleList();
+            CtrlHelper.AddHoverText("Pick a mod from the list. The ones you wear now are at the top, but you do not have to wear it.\nYou see it the way the maker made it.");
         }
 
         if (_choosing)
@@ -46,6 +92,8 @@ public sealed partial class ClothesView
             using (Im.Disabled(_painting || _sources == null))
                 DrawList();
         }
+
+        DrawUnfinished();
 
         if (_loadingItems)
             Im.TextWrapped("Loading..."u8);
@@ -76,6 +124,8 @@ public sealed partial class ClothesView
         var ready = !_loadingItems && _mesh != null && pieces.Count > 0;
         if (inMod)
             DrawPenumbraOptions(preset, item);
+        else if (item.Mod.Length == 0)
+            NeuroStyle.Note("This is what you wear in the game. You can try changes on, but not save them. To save, use Load a mod and pick the mod.");
 
         Im.Line.Spacing();
         Step("2. Change a piece");
@@ -125,15 +175,28 @@ public sealed partial class ClothesView
         }
 
         var shown = Settings.ShownClothes.Contains(preset.Id);
-        using (Im.Disabled(!item.IsChanged && !shown))
+        var outdated = shown && !(_triedOn.TryGetValue(preset.Id, out var tried) && SameChanges(tried, item));
+        using (Im.Disabled(!item.IsChanged || shown && !outdated))
         {
-            if (CtrlHelper.Checkbox("Try on without saving", ref shown))
+            if (NeuroStyle.Button(!shown ? "Try on without saving" : outdated ? "Try on your newest changes" : "You are trying it on now", "tryon", outdated ? NeuroStyle.Selected : NeuroStyle.Choice, WideButton(1)))
             {
                 TakeStored(true);
-                _live.ShowClothes(shown ? Settings.ShownClothes.Where(c => c != preset.Id).Prepend(preset.Id) : Settings.ShownClothes.Where(c => c != preset.Id));
+                _triedOn[preset.Id] = item.Copy();
+                _live.ShowClothes(Settings.ShownClothes.Where(c => c != preset.Id).Prepend(preset.Id));
             }
         }
-        CtrlHelper.AddHoverText("See how it looks in the game before you save anything.\nWear the item in the game, with its mod turned on in Penumbra.\nChanged more? Untick and tick it again. Untick it to go back.");
+        CtrlHelper.AddHoverText("See how it looks in the game before you save anything.\nWear the item in the game, with its mod turned on in Penumbra.\nChanged more? Press it again.");
+        if (shown)
+        {
+            if (NeuroStyle.Button("Take it off again", "tryoff", NeuroStyle.Choice, WideButton(1)))
+            {
+                TakeStored(true);
+                _triedOn.Remove(preset.Id);
+                _live.ShowClothes(Settings.ShownClothes.Where(c => c != preset.Id));
+            }
+            CtrlHelper.AddHoverText("Goes back to what you wore before. Your changes stay in this window.");
+        }
+
         if (shown && _live.Status.Length > 0)
             NeuroStyle.Note(_live.Status);
 
@@ -169,8 +232,16 @@ public sealed partial class ClothesView
 
             _sure = ($"away{preset.Id}", Environment.TickCount64 + 4000);
         }
-        CtrlHelper.AddHoverText("Clears these clothes from this window.\nWhat you saved in the mod stays there. Changes that are not saved in the mod are gone.\n\nNext time you open the mod you start from the original again, so leave it open while you still want to change it.");
+        CtrlHelper.AddHoverText("Clears these clothes from this window.\nWhat you saved in the mod stays there. Changes that are not saved in the mod are gone.\n\nNext time you open the mod you start from the original again.");
     }
+
+    /// <summary>The changes each piece of clothing had when it was put on to try, to tell when there are newer ones.</summary>
+    private readonly Dictionary<Guid, SculptItem> _triedOn = new();
+
+    private static bool SameChanges(SculptItem one, SculptItem other)
+        => one.Shapes.Count == other.Shapes.Count && one.Shapes.All(s => other.Shapes.TryGetValue(s.Key, out var shape) && shape == s.Value)
+            && one.Places.Count == other.Places.Count && one.Places.All(p => other.Places.TryGetValue(p.Key, out var place) && Equals(place, p.Value))
+            && one.Off.Count == other.Off.Count && one.Off.All(o => other.Off.TryGetValue(o.Key, out var off) && off.SetEquals(o.Value));
 
     /// <summary>The button of a piece, and once it is picked the tools to change it.</summary>
     private void DrawPiece(ClothesPreset preset, SculptItem item, SculptPiece piece)

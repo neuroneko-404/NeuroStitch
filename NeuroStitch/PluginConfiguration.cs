@@ -37,6 +37,9 @@ public sealed class PluginConfiguration
         /// <summary>The clothes that are open in the view.</summary>
         public List<Guid> OpenClothes { get; set; } = new();
 
+        /// <summary>Clothes with changes that were not saved in the mod when the window opened again. They are not in the view, but kept.</summary>
+        public List<Guid> Unfinished { get; set; } = new();
+
         /// <summary>The clothes that are tried on. The first one wins if two change the same thing.</summary>
         public List<Guid> ShownClothes { get; set; } = new();
         public bool Mirror { get; set; } = true;

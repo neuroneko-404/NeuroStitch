@@ -55,8 +55,9 @@ public sealed partial class ClothesView
     private SculptMesh? Target
         => _piece != null && _shaping ? _piece.Shape : _mesh;
 
+    // What you wear can not be saved in a mod, so it is only for stitching. Changes made to it before stay in reach.
     private List<ClothesPreset> OpenClothes
-        => Settings.OpenClothes.Select(_clothes.Find).OfType<ClothesPreset>().ToList();
+        => Settings.OpenClothes.Select(_clothes.Find).OfType<ClothesPreset>().Where(c => _stitchPage || c.Item.Mod.Length > 0 || c.Item.IsChanged).ToList();
 
     /// <summary>Nothing may be opened or deleted while clothes are fitted or painted.</summary>
     public bool IsBusy
@@ -146,6 +147,7 @@ public sealed partial class ClothesView
     private void Open(ClothesPreset preset, bool open)
     {
         Settings.OpenClothes.Remove(preset.Id);
+        Settings.Unfinished.Remove(preset.Id);
         if (open)
             Settings.OpenClothes.Add(preset.Id);
         else if (Settings.ShownClothes.Contains(preset.Id))
@@ -159,6 +161,9 @@ public sealed partial class ClothesView
             _configuration.Save();
     }
 
+    /// <summary>The folders of the mods the character wears something of, for the top of the list.</summary>
+    private HashSet<string> _listWorn = [];
+
     private void ToggleList()
     {
         _choosing = !_choosing;
@@ -168,6 +173,10 @@ public sealed partial class ClothesView
         try
         {
             _modList = _live.Mods().Select(m => (m.Key, m.Value)).OrderBy(m => m.Value, StringComparer.OrdinalIgnoreCase).ToList();
+            RefreshWorn();
+            _listWorn = _sources is { } sources
+                ? sources.Worn.Where(w => ModModels.IsItem(w.GamePath)).Select(w => SculptLive.ModOf(sources, w.Resolved)).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase)
+                : [];
         }
         catch (Exception ex)
         {
@@ -185,9 +194,16 @@ public sealed partial class ClothesView
         if (!list)
             return;
 
-        var found = _modList.Where(m => m.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)).Take(MaxFound + 1).ToList();
-        foreach (var (folder, name) in found.Take(MaxFound))
+        var found = _modList.Where(m => m.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)).OrderBy(m => !_listWorn.Contains(m.Folder)).Take(MaxFound + 1).ToList();
+        var worn = found.Count(m => _listWorn.Contains(m.Folder));
+        for (var i = 0; i < Math.Min(found.Count, MaxFound); i++)
         {
+            var (folder, name) = found[i];
+            if (i == 0 && worn > 0)
+                NeuroStyle.Note("You wear these now:");
+            else if (i == worn && worn > 0)
+                NeuroStyle.Note("All your other mods:");
+
             using var id = Im.Id.Push(folder);
             if (!Im.Selectable($"{name}", false))
                 continue;
