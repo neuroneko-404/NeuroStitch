@@ -215,6 +215,7 @@ public sealed partial class ClothesView
         if (_partMode)
         {
             NeuroStyle.Note("Point at something, such as one ear: it lights up. Click to pick it. Ctrl+click adds more.");
+            DrawEarsOrTail(piece);
             // Parts with the same name are layers of the same thing, so they are one line.
             foreach (var layers in piece.Parts.Where(p => !piece.IsOff(p.Id) && !piece.ModTurnsOff(p.Attributes)).GroupBy(p => p.Name).ToList())
             {
@@ -320,6 +321,38 @@ public sealed partial class ClothesView
         (_shaping, _hiding, _partMode) = (true, false, !_likesBrush);
         if (_partMode && !UsesGizmo)
             _tool = SculptTool.Move;
+    }
+
+    /// <summary>A tail with ears in it is often made of many parts, such as fur, a core and a bow. Here all of the tail, or both ears, are one click.</summary>
+    private void DrawEarsOrTail(SculptPiece piece)
+    {
+        if (piece.Slot is not ("til" or "zer"))
+            return;
+
+        var (ears, tail) = PartsOfTail(piece);
+        if (!Shows(piece, ears) || !Shows(piece, tail))
+            return;
+
+        var half = WideButton(2);
+        foreach (var (name, ids) in new[] { ("Both ears", ears), ("Whole tail", tail) })
+        {
+            // As in the list below, the first part with a name stands for all its layers.
+            var set = ids.Where(id => !piece.IsOff(id)).Select(id => Array.Find(piece.Part.PartNames, p => p.Id == id).Name).Distinct()
+                .Select(n => (Part: Array.FindIndex(piece.Part.PartNames, p => p.Name == n), Object: -1)).ToArray();
+            var isPicked = set.All(s => _moveSet.Contains(s));
+            if (name == "Whole tail")
+                Im.Line.Same();
+            if (NeuroStyle.Button(name, $"set{name}", isPicked ? NeuroStyle.Selected : NeuroStyle.Choice, half))
+            {
+                var rest = Im.Io.KeyControl ? _moveSet.Where(m => set.All(s => s.Part != m.Part)).ToArray() : [];
+                _moveSet = Im.Io.KeyControl && isPicked ? rest : [.. rest, .. set];
+                _spot = _moveSet.Length == 0 ? -1 : Array.IndexOf(piece.SpotsOf(_moveSet), true);
+                if (!UsesGizmo)
+                    _tool = SculptTool.Move;
+            }
+            CtrlHelper.AddHoverText(name == "Whole tail" ? "Picks everything of the tail, with its bows and beads. The ears stay where they are."
+                : "Picks both ears. The tail stays where it is.\nFor one ear: click it in the view.");
+        }
     }
 
     /// <summary>Picks a part to move, turn and size. With Ctrl held it is added to what was picked already, or taken out again.</summary>
