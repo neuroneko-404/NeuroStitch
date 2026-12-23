@@ -11,6 +11,9 @@ public sealed class PluginConfiguration
     {
         public bool OpenWindowAtStart { get; set; }
 
+        /// <summary>The version of the patch notes that were shown last.</summary>
+        public string ReadNotes { get; set; } = string.Empty;
+
         /// <summary>The parts of a page that are folded away.</summary>
         public HashSet<string> FoldedSections { get; set; } = new();
 

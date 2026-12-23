@@ -309,8 +309,7 @@ public static class ModMerger
                     });
                 }
 
-                foreach (var group in groups)
-                    Only(group, ids);
+                OnlyAll(groups, ids);
             }
             else if (groups is [{ } only] && IsSingle(only) && !HasData(always) && !Depends(only) && OptionsOf(only).Any())
             {
@@ -345,8 +344,7 @@ public static class ModMerger
                     extra["DefaultSettings"] = ((ulong?)extra["DefaultSettings"] ?? 0) | 1ul << OptionsOf(extra).Count();
                 ((JArray)extra["Options"]!).Add(option);
                 _added.Add(IdOf(option));
-                foreach (var group in groups)
-                    Only(group, [IdOf(option)]);
+                OnlyAll(groups, [IdOf(option)]);
             }
             else if (groups.Count > 0 || HasData(always))
             {
@@ -367,8 +365,7 @@ public static class ModMerger
                 _added.Add(IdOf(option));
                 if (source.Enabled)
                     version["DefaultSettings"] = OptionsOf(version).Count() - 1;
-                foreach (var group in groups)
-                    Only(group, [IdOf(option)]);
+                OnlyAll(groups, [IdOf(option)]);
             }
 
             foreach (var group in groups)
@@ -383,10 +380,36 @@ public static class ModMerger
                 _meta["RequiredFeatures"] = new JArray(((_meta["RequiredFeatures"] as JArray)?.Values<string>() ?? []).Concat(needs.Values<string>()).Distinct());
         }
 
+        /// <summary>
+        /// Groups that are only there when one of these options is chosen. Toggles of the mod itself that would do nothing then,
+        /// as the new ones are about the same item and win from them, are not shown at that moment.
+        /// </summary>
+        private void OnlyAll(IEnumerable<JObject> groups, IReadOnlyList<string> options)
+        {
+            foreach (var group in groups)
+            {
+                var always = !Depends(group) && (string?)group["Type"] == "Imc" && OptionsOf(group).All(o => (bool?)o["IsDisableSubMod"] != true && !Depends(o));
+                Only(group, options);
+                if (!always)
+                    continue;
+
+                foreach (var rival in _groups.OfType<JObject>().Where(g => (string?)g["Type"] == "Imc" && !OptionsOf(g).Any(o => _added.Contains(IdOf(o)))
+                             && PriorityOf(g) < PriorityOf(group) && JToken.DeepEquals(g["Identifier"], group["Identifier"])
+                             && ((bool?)group["AllVariants"] ?? false) == ((bool?)g["AllVariants"] ?? false)))
+                {
+                    var not = new JObject { ["Type"] = "Not", ["Condition"] = AnyOf(options) };
+                    rival["Condition"] = rival["Condition"] is JObject own ? new JObject { ["Type"] = "And", ["Conditions"] = new JArray(not, own) } : not;
+                }
+            }
+        }
+
+        private static JObject AnyOf(IReadOnlyList<string> options)
+            => options.Count == 1 ? When(options[0]) : new JObject { ["Type"] = "Or", ["Conditions"] = new JArray(options.Select(When)) };
+
         /// <summary>Makes a group depend on one of these options being chosen, next to what it depended on already.</summary>
         private static void Only(JObject group, IReadOnlyList<string> options)
         {
-            var condition = options.Count == 1 ? When(options[0]) : new JObject { ["Type"] = "Or", ["Conditions"] = new JArray(options.Select(When)) };
+            var condition = AnyOf(options);
             group["Condition"] = group["Condition"] is JObject own ? new JObject { ["Type"] = "And", ["Conditions"] = new JArray(condition, own) } : condition;
         }
 

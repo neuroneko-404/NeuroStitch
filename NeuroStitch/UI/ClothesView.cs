@@ -76,6 +76,10 @@ public sealed partial class ClothesView : IDisposable
     private Vector3 _turned;
     private Vector3 _grown;
 
+    /// <summary>Whether something is picked that the arrows in the corner can move. Without that they are not there.</summary>
+    private bool CanMove
+        => MovesWhole || _spot >= 0 && (!_partMode || _moveSet.Length > 0);
+
     private bool UsesGizmo
         => _tool is SculptTool.Move or SculptTool.Rotate or SculptTool.Scale;
 
@@ -159,7 +163,7 @@ public sealed partial class ClothesView : IDisposable
         using var style = Im.Style.Push(ImStyleSingle.FrameRounding, 6f * ImGuiHelpers.GlobalScale)
             .Push(ImStyleDouble.ButtonTextAlign, new Vector2(0.5f, 0.5f));
         var available = Im.ContentRegion.Available;
-        var width = MathF.Min(300f * ImGuiHelpers.GlobalScale, available.X * 0.45f);
+        var width = MathF.Min(NeuroStyle.RoomFor(38, 300f), available.X * 0.45f);
         using (var tools = Im.Child.Begin("tools"u8, new Vector2(width, available.Y), true))
         {
             if (tools)
@@ -192,7 +196,7 @@ public sealed partial class ClothesView : IDisposable
         Im.TextWrapped("1. Your Penumbra mod folder. You can find where it is in the Penumbra settings, under Root Directory."u8);
         Im.TextWrapped("2. The pluginConfigs folder inside your XIVLauncher folder. On Windows that is %appdata%\\XIVLauncher."u8);
         Im.Line.Spacing();
-        Im.TextWrapped("If something looks wrong: press Take it off again, or turn this plugin off. Then your normal clothes come back."u8);
+        Im.TextWrapped($"If something looks wrong while you try it on: press Take it off again. Saved it in a mod? Then pick {ModOptionWriter.Off} under \"{ModOptionWriter.GroupName}\" of that mod in Penumbra.");
         Im.Line.Spacing();
         CtrlHelper.Checkbox("I made a backup, and I know this is experimental", ref _madeBackup);
         using (Im.Disabled(!_madeBackup))
@@ -210,7 +214,9 @@ public sealed partial class ClothesView : IDisposable
 
     private void DrawBrush()
     {
-        var half = WideButton(2);
+        // A part or piece as a whole has three tools, which fit on one row.
+        var inRow = _partMode || MovesWhole ? 3 : 2;
+        var size = WideButton(inRow);
         var count = 0;
         for (var i = 0; i < Tools.Length; i++)
         {
@@ -222,9 +228,9 @@ public sealed partial class ClothesView : IDisposable
             if (tool == SculptTool.Shrinkwrap && (_piece == null || _piece.IsHair))
                 continue;
 
-            if (count++ % 2 == 1)
+            if (count++ % inRow != 0)
                 Im.Line.Same();
-            if (NeuroStyle.Button(name, $"tool{i}", tool == _tool ? NeuroStyle.Selected : NeuroStyle.Choice, half))
+            if (NeuroStyle.Button(name, $"tool{i}", tool == _tool ? NeuroStyle.Selected : NeuroStyle.Choice, size))
                 _tool = tool;
 
             CtrlHelper.AddHoverText(help);
@@ -301,9 +307,13 @@ public sealed partial class ClothesView : IDisposable
         }
         CtrlHelper.AddHoverText("Pressed Undo too often? This brings the change back.");
 
-        using (Im.Disabled(target is not { IsChanged: true } || _loading || _painting || MovesWhole))
+        // Moving a whole piece has a reset of its own.
+        if (MovesWhole)
+            return;
+
+        using (Im.Disabled(target is not { IsChanged: true } || _loading || _painting))
         {
-            if (Im.Button("Start over##clear"u8, WideButton(1)) && target!.Clear())
+            if (Im.Button("Reset this piece##clear"u8, WideButton(1)) && target!.Clear())
                 SaveShape();
         }
         CtrlHelper.AddHoverText("Removes what you did to this piece with the brushes and by moving parts, as far as it is not saved in the mod.\nPressed it by accident? Use Undo.");
@@ -496,7 +506,7 @@ public sealed partial class ClothesView : IDisposable
         if (NeuroStyle.Button("Back", "back", NeuroStyle.View, Vector2.Zero))
             (_yaw, _pitch) = (MathF.PI, 0.1f);
         Im.Line.Same();
-        if (NeuroStyle.Button("Re-center view", "center", NeuroStyle.View, Vector2.Zero))
+        if (NeuroStyle.Button("Center", "center", NeuroStyle.View, Vector2.Zero))
             _frame = true;
         CtrlHelper.AddHoverText("Lost your character? This puts it back in the middle of the view.");
         Im.Line.Same();
@@ -545,13 +555,14 @@ public sealed partial class ClothesView : IDisposable
         if (_message.Length > 0)
             Im.Text(_message);
         else
-            Im.Text(MovesWhole ? $"Drag in the corner to move the {_piece!.Label}. Hold Shift for small steps."
+            Im.Text(_pieces.Count == 0 ? _loadingItems ? "Loading..." : "Start here: pick a mod in the list on the left."
+                : MovesWhole ? $"Drag in the corner to move the {_piece!.Label}. Hold Shift for small steps."
                 : _stitchPage ? "Point at a piece in the list and it lights up here."
                 : _hiding ? "Click a part of the clothes to hide it."
                 : _piece == null ? "Click a piece of the clothes to edit it."
                 : _partMode ? _moveSet.Length == 0 ? "Click what you want to move. Ctrl+click adds more to it." : "Drag in the corner to move what is lit up. Hold Shift for small steps."
                 : Tools.First(t => t.Tool == _tool).Help);
-        NeuroStyle.Note("Experimental, keep backups. Drag to turn it, with a brush next to the clothes or while holding Alt. Right-drag moves it, scroll zooms.");
+        NeuroStyle.Note(_pieces.Count > 0 && _shaping && !_partMode ? "Look around: drag next to the clothes or hold Alt to turn, right-drag to move, scroll to zoom." : "Look around: drag to turn, right-drag to move, scroll to zoom.");
     }
 
     private void DrawScene(SculptMesh mesh, Vector2 min, Vector2 max, Vector2 mouse, Vector2 delta, bool hovered, bool pressed)
@@ -584,6 +595,8 @@ public sealed partial class ClothesView : IDisposable
         var groups = target == mesh ? _shown : SculptGroup.All;
         // In a still pose the gizmo would not sit on what it moves, so it waits.
         var gizmo = UsesGizmo && _viewPose == null;
+        if (!CanMove)
+            gizmo = false;
         if (gizmo)
         {
             _gizmo.Mode = _tool == SculptTool.Move ? PoseGizmoMode.Position : _tool == SculptTool.Rotate ? PoseGizmoMode.Rotation : PoseGizmoMode.Scale;
@@ -593,7 +606,7 @@ public sealed partial class ClothesView : IDisposable
         var overGizmo = gizmo && _gizmo.IsOver(mouse);
         if (pressed && overGizmo)
         {
-            pressed = !_gizmo.Press(mouse, (MovesWhole || _spot >= 0 && (!_partMode || _moveSet.Length > 0)) && !_loading);
+            pressed = !_gizmo.Press(mouse, CanMove && !_loading);
             _tool = _gizmo.Mode switch { PoseGizmoMode.Position => SculptTool.Move, PoseGizmoMode.Rotation => SculptTool.Rotate, _ => SculptTool.Scale };
             if (_gizmo.IsDragging && MovesWhole)
                 StartMove(_piece!);
@@ -701,7 +714,7 @@ public sealed partial class ClothesView : IDisposable
             Im.Window.DrawList.Image(image.Id, min, min + new Vector2(_canvas.Rasterizer.Width, _canvas.Rasterizer.Height) / _canvas.Detail);
 
         if (gizmo)
-            _gizmo.Draw(mouse, hovered, MovesWhole || _spot >= 0 && (!_partMode || _moveSet.Length > 0));
+            _gizmo.Draw(mouse, hovered, true);
         if (hit != null && !_turning && !overGizmo && !_gizmo.IsDragging && !_partMode && _shaping && _piece != null)
             Im.Window.DrawList.Shape.Circle(mouse, MathF.Max(3f, Settings.BrushSize * 0.001f * _scale), new Rgba32(245, 184, 217, 220), 1.5f * ImGuiHelpers.GlobalScale);
         if (brush != null && !MovesWhole)

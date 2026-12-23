@@ -44,7 +44,7 @@ public sealed partial class ClothesView
 
         var mods = pieces.GroupBy(p => ShortName(p.Item.Name)).ToList();
         var name = string.Join(" + ", mods.Select(g => $"{g.Key} {string.Join(" + ", g.Select(p => ModModels.SlotName(p.Key).ToLowerInvariant()).Distinct())}".Trim()));
-        return name.Length <= 60 ? name : $"Stitch of {mods.Count} mods";
+        return name.Length <= 60 ? name : mods.Count == 1 ? $"{mods[0].Key} stitch" : $"Stitch of {mods.Count} mods";
     }
 
     /// <summary>The name of a mod without the maker and the body, such as "Cement" for "[alee] Cement - Rue+".</summary>
@@ -81,8 +81,13 @@ public sealed partial class ClothesView
         Step("1. Open the mods");
         DrawStitchMods();
 
+        // The next steps come once there is something to do in them.
+        if (_pieces.Count == 0 && _stitchMessage.Length == 0)
+            return;
+
         Im.Line.Spacing();
         Step("2. Pick the pieces");
+        NeuroStyle.Note("Ticked pieces go into the new mod.");
         DrawStitchPieces();
 
         Im.Line.Spacing();
@@ -98,7 +103,7 @@ public sealed partial class ClothesView
         Im.Line.Spacing();
         NeuroStyle.Note("Wear a hat and a top as one item: press Change at the hat, then Sew onto, and pick the top. Now the hat comes with the top, and your hat slot is free.");
         Im.Line.Spacing();
-        NeuroStyle.Note("Add something to your hair: press Me in game, press Change at the piece, then Sew onto, and pick your hair.");
+        NeuroStyle.Note("Add something to your hair: press What I wear, press Change at the piece, then Sew onto, and pick your hair.");
         Im.Line.Spacing();
         NeuroStyle.Note("Put it on another item: press Change, then Lands on, and pick an item of the game. You can also pick another slot, such as a ring that becomes glasses. Wear that item to see it.");
         Im.Line.Spacing();
@@ -115,11 +120,11 @@ public sealed partial class ClothesView
         var half = WideButton(2);
         using (Im.Disabled(_mesh == null || _sources == null || _loading || _painting))
         {
-            if (NeuroStyle.Button(_choosing ? "Close list" : "Load a mod", "stitchload", NeuroStyle.Clipboard, half))
+            if (NeuroStyle.Button(_choosing ? "Close list" : OpenClothes.Count > 0 ? "Load another" : "Load a mod", "stitchload", OpenClothes.Count == 0 && !_choosing ? NeuroStyle.Selected : NeuroStyle.Clipboard, half))
                 ToggleList();
             CtrlHelper.AddHoverText("Pick a mod to take pieces from. You do not have to wear it.\nOpen as many as you need.");
             Im.Line.Same();
-            if (NeuroStyle.Button("Me in game", "stitchworn", NeuroStyle.Clipboard, half))
+            if (NeuroStyle.Button("What I wear", "stitchworn", NeuroStyle.Clipboard, half))
                 AddItem(string.Empty, "What I wear");
             CtrlHelper.AddHoverText("Shows you the way you are in the game right now, so you can use the clothes, tail and ears you have on.\nChanged something in the game? Press it again.");
         }
@@ -204,7 +209,9 @@ public sealed partial class ClothesView
                 continue;
 
             using var indent = Im.Indent();
-            NeuroStyle.Note(piece.Item.Name);
+            // With one mod open, that is where everything comes from.
+            if (OpenClothes.Count > 1)
+                NeuroStyle.Note(piece.Item.Name);
             DrawEarsAndTail(piece);
             if (HostOf(piece) is { } host)
                 NeuroStyle.Note($"Sewn onto: {host.Label}");
@@ -233,15 +240,8 @@ public sealed partial class ClothesView
             DrawSewOnto(piece);
         }
 
-        var third = WideButton(3);
-        foreach (var (tool, name) in (ReadOnlySpan<(SculptTool, string)>)[(SculptTool.Move, "Move"), (SculptTool.Rotate, "Turn"), (SculptTool.Scale, "Size")])
-        {
-            if (tool != SculptTool.Move)
-                Im.Line.Same();
-            if (NeuroStyle.Button(name, $"stitch{name}", _tool == tool ? NeuroStyle.Selected : NeuroStyle.Choice, third))
-                _tool = tool;
-            CtrlHelper.AddHoverText("Pick this, then drag the colored arrows or rings in the corner of the view.\nHold Shift for small steps.");
-        }
+        // The view has the arrows, with Position, Rotation and Scale below them.
+        NeuroStyle.Note("Drag the arrows at the top right of the view to move, rotate or scale it.");
 
         var half = WideButton(2);
         using (Im.Disabled(_moves.Count == 0 || _moving))
@@ -253,7 +253,7 @@ public sealed partial class ClothesView
         Im.Line.Same();
         using (Im.Disabled(!piece.Item.Places.ContainsKey(piece.Key) || _moving))
         {
-            if (Im.Button("Put back##stitchback"u8, half) && ClothesOf(piece.Item) is { } preset)
+            if (Im.Button("Reset this piece##stitchback"u8, half) && ClothesOf(piece.Item) is { } preset)
             {
                 Remember(piece.Item, piece.Key, piece.Item.Places.GetValueOrDefault(piece.Key));
                 piece.Item.Places.Remove(piece.Key);
@@ -275,7 +275,7 @@ public sealed partial class ClothesView
         CtrlHelper.AddHoverText($"The name of the new mod in Penumbra. It is made from the pieces until you type your own.\nEmpty it to get the made name back.");
         using (Im.Disabled(pieces.Count == 0 || _loadingItems || IsBusy || _moving || _sources == null))
         {
-            if (NeuroStyle.Button(pieces.Count == 1 ? "Stitch 1 piece into a new mod" : $"Stitch {pieces.Count} pieces into a new mod", "stitch", NeuroStyle.Selected,
+            if (NeuroStyle.Button(pieces.Count == 0 ? "Tick a piece first" : pieces.Count == 1 ? "Stitch 1 piece into a new mod" : $"Stitch {pieces.Count} pieces into a new mod", "stitch", NeuroStyle.Selected,
                     WideButton(1) with { Y = NeuroStyle.TallButton }))
                 Stitch(pieces);
         }
@@ -367,7 +367,7 @@ public sealed partial class ClothesView
         }
 
         if (hosts.Count == 0)
-            NeuroStyle.TipNote("Load another mod or press Me in game first.");
+            NeuroStyle.TipNote("Load another mod or press What I wear first.");
         Im.Separator();
         NeuroStyle.TipNote("These are the pieces you have open. To put it on something you do not have open, such as glasses, use Lands on.");
     }
@@ -571,8 +571,13 @@ public sealed partial class ClothesView
         foreach (var (name, id) in found.Take(300))
         {
             using var itemId = Im.Id.Push(id);
-            if (Im.Selectable($"{name} ({id})", id == current))
-                Pick(id, name);
+            // Many items share one look. Show the one that was searched for, and the rest at the mouse.
+            var names = name.Split(", ");
+            var first = search.Length == 0 ? names[0] : names.FirstOrDefault(n => n.Contains(search, StringComparison.OrdinalIgnoreCase)) ?? names[0];
+            if (Im.Selectable(names.Length == 1 ? $"{first} ({id})" : $"{first} +{names.Length - 1} more ({id})", id == current))
+                Pick(id, first);
+            if (names.Length > 1)
+                CtrlHelper.AddHoverText($"These items look the same, so the piece shows on all of them:\n{string.Join("\n", names.Take(20))}{(names.Length > 20 ? $"\nand {names.Length - 20} more" : string.Empty)}");
         }
     }
 

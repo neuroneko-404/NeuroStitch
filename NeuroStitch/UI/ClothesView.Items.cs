@@ -190,7 +190,9 @@ public sealed partial class ClothesView
     {
         Im.Item.SetNextWidthFull();
         Im.Input.Text("##searchmod"u8, ref _search, "Search your mods..."u8, maxLength: 64);
-        using var list = Im.Child.Begin("modList"u8, new Vector2(0, 170f * ImGuiHelpers.GlobalScale), true);
+        // With nothing open there is room for a long list.
+        var height = OpenClothes.Count > 0 ? 200f * ImGuiHelpers.GlobalScale : MathF.Max(200f * ImGuiHelpers.GlobalScale, Im.ContentRegion.Available.Y * (_stitchPage ? 0.7f : 0.6f));
+        using var list = Im.Child.Begin("modList"u8, new Vector2(0, height), true);
         if (!list)
             return;
 
@@ -205,7 +207,9 @@ public sealed partial class ClothesView
                 NeuroStyle.Note("All your other mods:");
 
             using var id = Im.Id.Push(folder);
-            if (!Im.Selectable($"{name}", false))
+            var picked = Im.Selectable($"{name}", false);
+            CtrlHelper.AddHoverText(name);
+            if (!picked)
                 continue;
 
             _choosing = false;
@@ -336,7 +340,7 @@ public sealed partial class ClothesView
             var on = !byMod && !piece.IsOff(part);
             using (Im.Disabled(byMod))
             {
-                if (CtrlHelper.Checkbox($"{name}###{part}", ref on))
+                if (CtrlHelper.Checkbox($"{ViewerPartsMenu.PartTitle(piece, name)}###{part}", ref on))
                 {
                     piece.Switch(part, on);
                     AfterHiding(preset);
@@ -347,8 +351,8 @@ public sealed partial class ClothesView
                 _lit = (piece, Array.FindIndex(piece.Part.PartNames, p => p.Id == part), SculptGroup.None);
 
             CtrlHelper.AddHoverText(byMod
-                ? "The mod itself hides this part with the options you chose.\nTo see it, pick another option under Parts of the mod, at the top right of the view."
-                : "Show or hide this part of the clothes.\nIt is also hidden on your character once you save or try on the clothes.");
+                ? "The mod itself hides this part with the options you chose.\nTo see it, pick another one under Options of the mod, at the top right of the view."
+                : "Show or hide this part of the clothes.\nIt is also hidden on your character once you save or try on the clothes.\n\nName in the file: " + name);
         }
     }
 
@@ -505,6 +509,7 @@ public sealed partial class ClothesView
             return false;
 
         var (part, name, _) = target.Part.PartNames[_pointed.Part];
+        name = ViewerPartsMenu.PartTitle(target, name);
         var one = _partMode && !_hiding;
         if (one && target.ObjectsOf(_pointed.Part).Names is { Length: > 1 } names)
             name += names.Length == 2 && names[0] == "Left" ? $" ({names[_pointed.Object].ToLowerInvariant()})" : " (this one)";
@@ -755,7 +760,7 @@ public sealed partial class ClothesView
     {
         NeuroStyle.Note("Size and options");
         {
-            CtrlHelper.AddHoverText("The size of the mod you want to edit. It is set in Penumbra too, so you wear it in the game.\nWhich parts are shown is under Parts of the mod, at the top right of the view.");
+            CtrlHelper.AddHoverText("The size of the mod you want to edit. It is set in Penumbra too, so you wear it in the game.\nWhich parts are shown is under Options of the mod, at the top right of the view.");
         }
 
         if (PenumbraSettings(item) is not { } settings)
@@ -779,7 +784,7 @@ public sealed partial class ClothesView
             }
             CtrlHelper.AddHoverText("Chooses this size in Penumbra, so your character wears what you see here.");
             Im.Line.Same();
-            if (NeuroStyle.Button("Keep the game's", "gametoview", NeuroStyle.Choice, half))
+            if (NeuroStyle.Button("Show what I wear", "gametoview", NeuroStyle.Choice, half))
                 UseGameOptions(preset, item);
             CtrlHelper.AddHoverText("Shows the size and options your character wears in the game here in the view.");
         }
@@ -797,21 +802,35 @@ public sealed partial class ClothesView
         foreach (var (name, options, onlyOne) in sizes)
         {
             using var id = Im.Id.Push(name);
-            using var tree = Im.Tree.Node($"{name}###group", TreeNodeFlags.DefaultOpen);
+            var chosen = settings.Chosen.GetValueOrDefault(name) ?? [];
+            // One line for each list of sizes: some mods have dozens of them.
+            if (onlyOne)
+            {
+                NeuroStyle.Note(name);
+                Im.Item.SetNextWidthFull();
+                using var combo = Im.Combo.Begin("##size"u8, $"{(chosen.Count > 0 ? chosen[0] : "Pick a size")}", ComboFlags.HeightLarge);
+                if (!combo)
+                    continue;
+
+                for (var o = 0; o < options.Length; o++)
+                {
+                    var on = chosen.Contains(options[o]);
+                    if (Im.Selectable($"{options[o]}###o{o}", on) && !on)
+                        ChangePenumbra(item, () => _live.SetOptions(_sources!, item, name, [options[o]]), preset, name, [options[o]]);
+                }
+
+                continue;
+            }
+
+            using var tree = Im.Tree.Node($"{name}###group", options.Length > 8 ? TreeNodeFlags.None : TreeNodeFlags.DefaultOpen);
             if (!tree)
                 continue;
 
-            var chosen = settings.Chosen.GetValueOrDefault(name) ?? [];
             for (var o = 0; o < options.Length; o++)
             {
                 var option = options[o];
                 var on = chosen.Contains(option);
-                if (onlyOne)
-                {
-                    if (Im.RadioButton($"{option}###o{o}", on) && !on)
-                        ChangePenumbra(item, () => _live.SetOptions(_sources!, item, name, [option]), preset, name, [option]);
-                }
-                else if (CtrlHelper.Checkbox($"{option}###o{o}", ref on))
+                if (CtrlHelper.Checkbox($"{option}###o{o}", ref on))
                 {
                     var now = on ? [.. chosen, option] : chosen.Where(c => c != option).ToList();
                     ChangePenumbra(item, () => _live.SetOptions(_sources!, item, name, now), preset, name, now);
@@ -869,7 +888,11 @@ public sealed partial class ClothesView
     private void DrawInMod(ClothesPreset preset, SculptItem item, List<SculptPiece> pieces, bool ready)
     {
         var fits = FitsOf(item);
-        if (fits == null || !Im.Tree.Header($"Saved in the mod ({fits.Options.Count})###savedfits", TreeNodeFlags.DefaultOpen))
+        // Before the first save there is only one way to save, the button above.
+        if (fits == null || fits.Options.Count == 0 && SwitchesOf(item).Count == 0)
+            return;
+
+        if (!Im.Tree.Header($"Saved in the mod ({fits.Options.Count})###savedfits", TreeNodeFlags.DefaultOpen))
             return;
 
         if (fits.Options.Count > 0)
@@ -879,7 +902,7 @@ public sealed partial class ClothesView
         foreach (var name in fits.Options)
         {
             using var id = Im.Id.Push(name);
-            if (DeleteButton("X", $"fit{preset.Id}{name}", new Vector2(60f * ImGuiHelpers.GlobalScale, 0)))
+            if (DeleteButton("Delete", $"fit{preset.Id}{name}", new Vector2(60f * ImGuiHelpers.GlobalScale, 0)))
                 ChangeMod(item, () => _live.DeleteFromMod(_sources!, item, name));
             CtrlHelper.AddHoverText("Deletes this version from the mod: click twice, or Ctrl+click.\nThe rest of the mod stays.");
             Im.Line.Same();
@@ -1192,15 +1215,17 @@ public sealed partial class ClothesView
     private void DrawOptionsMenu(float width)
     {
         Im.Item.SetNextWidth(width);
-        using var combo = Im.Combo.Begin("##modOptions"u8, "Parts of the mod"u8, ComboFlags.HeightLargest);
+        using var combo = Im.Combo.Begin("##modOptions"u8, "Options of the mod"u8, ComboFlags.HeightLargest);
         if (!combo)
         {
-            CtrlHelper.AddHoverText("Show or hide every part of the mod, here and in the game, the same as in Penumbra.\n\nThe size is on the left.");
+            CtrlHelper.AddHoverText("Show or hide every part of the mod, here and in the game, the same as in Penumbra." + (_stitchPage ? "\nYou pick the size here too." : "\n\nThe size is on the left."));
             return;
         }
 
         Im.Dummy(new Vector2(320f * ImGuiHelpers.GlobalScale, 0f));
-        NeuroStyle.Note("Shows or hides parts here and in the game, as in Penumbra. The size is on the left.");
+        NeuroStyle.Note(_stitchPage
+            ? "What you pick here also changes in the game, as in Penumbra."
+            : "Shows or hides parts here and in the game, as in Penumbra. The size is on the left.");
         using var wait = Im.Disabled(_painting || _loadingItems);
         foreach (var preset in OpenClothes.Where(c => c.Item.Mod.Length > 0))
         {
@@ -1221,7 +1246,17 @@ public sealed partial class ClothesView
             }
 
             if (_mods.TryGetValue(preset.Item.Mod, out var mod) && mod.Groups.Count > 0)
+            {
+                // The Stitch tab has no size on the left, so it is here.
+                if (_stitchPage && _sources != null)
+                {
+                    DrawPenumbraOptions(preset, preset.Item);
+                    Im.Line.Spacing();
+                    NeuroStyle.Note("Parts and looks");
+                }
+
                 DrawOptions(preset, preset.Item, mod);
+            }
             else if (!_loadingItems)
                 NeuroStyle.Note("This mod has no options for clothes.");
         }

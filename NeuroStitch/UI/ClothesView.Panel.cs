@@ -34,6 +34,8 @@ public sealed partial class ClothesView
         Pick(null);
         (_hiding, _choosing, _offered) = (false, false, false);
         _clothes.PutAside(Settings);
+        // The whole body, not where the view was zoomed in the last time.
+        (_focus, _frame, _yaw, _pitch) = (Guid.Empty, true, 0f, 0.1f);
         _configuration.Save();
         LoadItems();
     }
@@ -55,7 +57,7 @@ public sealed partial class ClothesView
                 (_choosing, _focus) = (false, preset.Id);
                 Open(preset, true);
             }
-            CtrlHelper.AddHoverText($"{preset.Name}\nOpens it with the changes you made. Do not need them? Open it and press Done, put away.");
+            CtrlHelper.AddHoverText($"{preset.Name}\nOpens it with the changes you made. Do not need them? Open it and press Close this mod.");
         }
     }
 
@@ -129,10 +131,20 @@ public sealed partial class ClothesView
 
         Im.Line.Spacing();
         Step("2. Change a piece");
-        NeuroStyle.Note("Pick it here, or click it in the view.");
+        // While a piece is changed only that one is here, so its tools and Save are close together.
+        var only = _piece is { } busy && pieces.Contains(busy) && !item.Hidden.Contains(busy.Key) ? busy : null;
+        if (only == null)
+            NeuroStyle.Note("Pick it here, or click it in the view.");
         using (Im.Disabled(!ready))
         {
-            foreach (var piece in pieces.Where(p => !item.Hidden.Contains(p.Key)))
+            if (only != null && pieces.Count > 1)
+            {
+                if (NeuroStyle.Button("Back to all pieces", "allpieces", NeuroStyle.View, WideButton(1)))
+                    Pick(null);
+                CtrlHelper.AddHoverText("Shows the list again, to pick another piece. Your changes stay.");
+            }
+
+            foreach (var piece in pieces.Where(p => !item.Hidden.Contains(p.Key) && (only == null || p == only)))
                 DrawPiece(preset, item, piece);
         }
 
@@ -172,6 +184,8 @@ public sealed partial class ClothesView
                 }
             }
             CtrlHelper.AddHoverText($"Saves the clothes the way you see them now as an option of the mod, and turns it on.\nIn Penumbra it is under \"{ModOptionWriter.GroupName}\": pick Off there to get the original back.\n\nIt works without this plugin too, and the maker's own files are never changed.");
+            if (ready && !item.IsChanged)
+                NeuroStyle.Note("Nothing to save yet: change or hide something first.");
         }
 
         var shown = Settings.ShownClothes.Contains(preset.Id);
@@ -205,7 +219,7 @@ public sealed partial class ClothesView
 
         using (Im.Disabled(!item.IsChanged))
         {
-            if (DeleteButton("Undo all my changes", $"original{preset.Id}", WideButton(1)))
+            if (DeleteButton("Reset the whole mod", $"original{preset.Id}", WideButton(1)))
             {
                 TakeStored(true);
                 Pick(null);
@@ -216,11 +230,11 @@ public sealed partial class ClothesView
                 LoadItems();
             }
         }
-        CtrlHelper.AddHoverText("Puts these clothes back to how the mod has them: brush changes, moved and hidden parts. Click twice.\nWhat you already saved in the mod stays there.");
+        CtrlHelper.AddHoverText("Takes back everything you did to this mod: brush changes, moved and hidden parts. Click twice.\nWhat you already saved in the mod stays there.");
 
         var unsaved = item.IsChanged && (!inMod || !preset.SavedOnce || preset.ChangedSince || FitsOf(item)?.Options.Contains(SculptLive.OptionName(preset)) != true);
         var asking = _sure.Id == $"away{preset.Id}" && Environment.TickCount64 < _sure.Until;
-        if (NeuroStyle.Button(asking ? "Not saved in the mod. Sure?" : "Done, put away", "putaway", asking ? NeuroStyle.Selected : NeuroStyle.Choice, WideButton(1)))
+        if (NeuroStyle.Button(asking ? "Close without saving?" : "Close this mod", "putaway", asking ? NeuroStyle.Selected : NeuroStyle.Choice, WideButton(1)))
         {
             if (!unsaved || NeuroStyle.SureToDelete(asking))
             {
@@ -232,7 +246,7 @@ public sealed partial class ClothesView
 
             _sure = ($"away{preset.Id}", Environment.TickCount64 + 4000);
         }
-        CtrlHelper.AddHoverText("Clears these clothes from this window.\nWhat you saved in the mod stays there. Changes that are not saved in the mod are gone.\n\nNext time you open the mod you start from the original again.");
+        CtrlHelper.AddHoverText("Takes this mod out of this window.\nWhat you saved in the mod stays there. Changes that are not saved in the mod are gone.\n\nNext time you open the mod you start from the original again.");
     }
 
     /// <summary>The changes each piece of clothing had when it was put on to try, to tell when there are newer ones.</summary>
@@ -292,10 +306,11 @@ public sealed partial class ClothesView
             {
                 var index = Array.FindIndex(piece.Part.PartNames, p => p.Name == layers.Key);
                 var isPicked = _moveSet.Any(m => m.Part == index);
-                if (NeuroStyle.Button(layers.Key, $"part{layers.First().Id}", isPicked ? NeuroStyle.Selected : NeuroStyle.Choice, WideButton(1)))
+                if (NeuroStyle.Button(ViewerPartsMenu.PartTitle(piece, layers.Key), $"part{layers.First().Id}", isPicked ? NeuroStyle.Selected : NeuroStyle.Choice, WideButton(1)))
                     PickPart(piece, index);
                 if (Im.Item.Hovered())
                     (_lit, _litObject) = ((piece, index, SculptGroup.None), -1);
+                CtrlHelper.AddHoverText($"Click to pick it, Ctrl+click to add it.\n\nName in the file: {layers.Key}");
                 if (isPicked)
                     DrawObjects(piece, index);
             }
@@ -310,7 +325,7 @@ public sealed partial class ClothesView
 
         using (Im.Disabled(!item.Places.ContainsKey(piece.Key)))
         {
-            if (Im.Button("Put back##putback"u8, WideButton(1)))
+            if (Im.Button("Reset this piece##putback"u8, WideButton(1)))
             {
                 Remember(item, piece.Key, item.Places.GetValueOrDefault(piece.Key));
                 item.Places.Remove(piece.Key);
@@ -318,7 +333,7 @@ public sealed partial class ClothesView
                 Save(preset);
             }
         }
-        CtrlHelper.AddHoverText("Undoes moving, turning and sizing the whole piece.\nChanges made with the brushes stay.");
+        CtrlHelper.AddHoverText("Puts the whole piece back where the mod had it.\nChanges made with the brushes stay.");
     }
 
     private readonly Dictionary<string, SculptItem?> _wornMods = new();
@@ -465,23 +480,16 @@ public sealed partial class ClothesView
         if (!_lookedForEdits)
             _lookedForEdits = FindModsWithFits();
 
+        // Nothing to say while it is still looking, or when there are none.
+        if (ModsWithFits is not { Count: > 0 } mods)
+            return;
+
         Im.Line.Spacing();
         Step("Mods you changed before");
-        if (ModsWithFits is not { } mods)
-        {
-            NeuroStyle.Note("Looking through your mods...");
-            return;
-        }
-
-        if (mods.Count == 0)
-        {
-            NeuroStyle.Note("None yet.");
-            return;
-        }
 
         Im.Item.SetNextWidthFull();
         Im.Input.Text("##searchedited"u8, ref _editedSearch, "Search..."u8, maxLength: 64);
-        using var list = Im.Child.Begin("editedMods"u8, new Vector2(0, 260f * ImGuiHelpers.GlobalScale), true);
+        using var list = Im.Child.Begin("editedMods"u8, new Vector2(0, MathF.Max(120f * ImGuiHelpers.GlobalScale, Im.ContentRegion.Available.Y)), true);
         if (!list)
             return;
 

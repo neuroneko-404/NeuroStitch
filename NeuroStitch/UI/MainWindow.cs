@@ -24,6 +24,7 @@ public sealed class MainWindow : LunaWindow, IDisposable
     private Page _page;
     private int _closed;
     private bool _disposed;
+    private bool _notes;
 
     public static string Version
         => Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? string.Empty;
@@ -51,6 +52,13 @@ public sealed class MainWindow : LunaWindow, IDisposable
 
     public override void Draw()
     {
+        _notes |= PatchNotes.TakeUnread(_configuration, PatchNotes.Version);
+        if (_notes)
+        {
+            DrawNotes();
+            return;
+        }
+
         DrawPageButton(Page.Edit, "Edit clothes", "Brush, move and hide parts of clothes, and make toggles.");
         Im.Line.Same();
         DrawPageButton(Page.Stitch, "Stitch", "Put pieces of different mods together into one new mod.");
@@ -68,6 +76,23 @@ public sealed class MainWindow : LunaWindow, IDisposable
         }
     }
 
+    private void DrawNotes()
+    {
+        NeuroStyle.Section($"New in {PatchNotes.Version}", "You see this only once.", NeuroStyle.Selected);
+        var height = MathF.Max(1f, Im.ContentRegion.Available.Y - NeuroStyle.TallButton - 2 * Im.Style.ItemSpacing.Y);
+        using (var list = Im.Child.Begin("patchnotes"u8, new Vector2(0, height), true))
+        {
+            if (list)
+            {
+                foreach (var line in PatchNotes.Lines)
+                    Im.TextWrapped($"- {line}");
+            }
+        }
+
+        if (NeuroStyle.Button("Got it", "notesread", NeuroStyle.Selected, new Vector2(MathF.Max(Im.ContentRegion.Available.X, 1f), NeuroStyle.TallButton)))
+            _notes = false;
+    }
+
     private void DrawPageButton(Page page, string name, string help)
     {
         if (NeuroStyle.Button(name, $"page{page}", _page == page ? NeuroStyle.Selected : NeuroStyle.Choice, new Vector2(130f * ImGuiHelpers.GlobalScale, NeuroStyle.TallButton)))
@@ -78,30 +103,30 @@ public sealed class MainWindow : LunaWindow, IDisposable
     private void DrawSettings()
     {
         var ui = _configuration.UISettings;
-        var open = ui.OpenWindowAtStart;
-        if (CtrlHelper.Checkbox("Open this window when the game starts", ref open))
+        Setting("Open this window when the game starts", "You can always open it with /neurostitch.", ui.OpenWindowAtStart, on => ui.OpenWindowAtStart = on);
+        Setting("Try on again after a restart", "What you were trying on is put on again the next time you start the game.", _configuration.Editor.ShowAfterRestart, on => _configuration.Editor.ShowAfterRestart = on);
+        Setting("Delete without asking", "Delete buttons work on the first click. Off: they ask once more, which is safer.", ui.DeleteWithoutAsking, on => ui.DeleteWithoutAsking = on);
+
+        if (PatchNotes.Version.Length > 0 && NeuroStyle.Button($"What is new in {PatchNotes.Version}", "notes", NeuroStyle.Choice, new Vector2(260f * ImGuiHelpers.GlobalScale, 0)))
+            _notes = true;
+
+        NeuroStyle.Section("Good to know", string.Empty, NeuroStyle.Choice);
+        NeuroStyle.Note("Neuro Stitch is experimental, so keep a backup of your mods.");
+        NeuroStyle.Note("Only trying it on? Press Take it off again in Edit clothes and your normal clothes are back.");
+        NeuroStyle.Note($"Saved in a mod? Then it stays, also without this plugin. To get the original back, open that mod in Penumbra and pick {Features.Sculpt.ModOptionWriter.Off} under \"{Features.Sculpt.ModOptionWriter.GroupName}\".");
+    }
+
+    private void Setting(string name, string explanation, bool on, Action<bool> set)
+    {
+        if (CtrlHelper.Checkbox(name, ref on))
         {
-            ui.OpenWindowAtStart = open;
+            set(on);
             _configuration.Save();
         }
 
-        var delete = ui.DeleteWithoutAsking;
-        if (CtrlHelper.Checkbox("Delete without asking", ref delete))
-        {
-            ui.DeleteWithoutAsking = delete;
-            _configuration.Save();
-        }
-        CtrlHelper.AddHoverText("On: delete buttons work on the first click.\nOff: they ask once more.");
-
-        var again = _configuration.Editor.ShowAfterRestart;
-        if (CtrlHelper.Checkbox("Try on again after a restart", ref again))
-        {
-            _configuration.Editor.ShowAfterRestart = again;
-            _configuration.Save();
-        }
-        CtrlHelper.AddHoverText("On: clothes you are trying on are put on again the next time you start the game.");
+        using (Im.Indent())
+            NeuroStyle.Note(explanation);
         Im.Line.Spacing();
-        NeuroStyle.Note("Open this window with /neurostitch.");
     }
 
     public void OpenSettings()
@@ -118,6 +143,7 @@ public sealed class MainWindow : LunaWindow, IDisposable
     public override void OnClose()
     {
         base.OnClose();
+        _notes = false;
         RestLater(++_closed);
     }
 

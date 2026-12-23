@@ -25,6 +25,10 @@ public static class NeuroStyle
         return Im.Button($"{label}###{id}", size);
     }
 
+    /// <summary>Wide enough for a text of so many letters, also with a large font, and never less than this.</summary>
+    public static float RoomFor(int letters, float least)
+        => MathF.Max(least * ImGuiHelpers.GlobalScale, letters * Im.Font.CalculateSize("n"u8).X + 2f * Im.Style.FramePadding.X);
+
     public static float TallButton
         => Im.Style.FrameHeight * 1.4f;
 

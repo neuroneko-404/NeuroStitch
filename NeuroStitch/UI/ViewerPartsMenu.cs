@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Dalamud.Interface.Utility;
 using NeuroStitch.Features;
+using NeuroStitch.Features.Sculpt;
 
 namespace NeuroStitch.UI;
 
@@ -316,6 +317,36 @@ public sealed class ViewerPartsMenu
             _ when model.Label.StartsWith('w') => "Weapon",
             _ => "Part"
         };
+
+    private static readonly ConditionalWeakTable<object, Dictionary<string, string>> Titles = new();
+    private static readonly HashSet<string> Codes = ["mt", "mtrl", "model", "met", "top", "glv", "dwn", "sho", "ear", "nek", "wrs", "rir", "ril", "gls", "til", "zer", "hir", "fac"];
+
+    /// <summary>The name of a part of a piece of clothes to show, such as "Collar" for "mt c0201a0147 nek collar". Parts without a real name are counted.</summary>
+    internal static string PartTitle(SculptPiece piece, string name)
+        => Titles.GetValue(piece.Part.PartNames, _ =>
+        {
+            var used = new Dictionary<string, int>();
+            return piece.Part.PartNames.Select(p => p.Name).Distinct().ToDictionary(n => n, n => Numbered(used, Readable(n, piece.Slot)));
+        }).GetValueOrDefault(name, name);
+
+    private static string Readable(string name, string slot)
+    {
+        // Ears and tails have codes of their own.
+        if (slot is "til" or "zer" && PieceName(name) is var known and not ("Part" or "Extra"))
+            return known;
+
+        var words = name.Split([' ', '_'], StringSplitOptions.RemoveEmptyEntries);
+        if (words.Any(w => w.Equals("bibo", StringComparison.OrdinalIgnoreCase) || w.EndsWith("b0001", StringComparison.OrdinalIgnoreCase)))
+            return "Skin";
+
+        // Leaves out what only says which file it is, such as c0201a0147, and single letters.
+        var said = words.Where(w => w.Length > 2 && !Codes.Contains(w.ToLowerInvariant()) && !System.Text.RegularExpressions.Regex.IsMatch(w, @"^([a-z]\d{4})+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)).ToList();
+        if (said.Count == 0)
+            return "Part";
+
+        var text = string.Join(" ", said);
+        return char.ToUpperInvariant(text[0]) + text[1..];
+    }
 
     /// <summary>The names in the files are short codes, so say what they mean where that is known.</summary>
     internal static string PieceName(string name)

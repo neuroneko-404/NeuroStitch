@@ -559,7 +559,7 @@ public sealed class SculptLive : IDisposable
             }
 
             List<(string Name, string Id)> Listed()
-                => found.GroupBy(f => f.Id).Select(g => (Name: string.Join(", ", g.Select(f => f.Name).Distinct().Order().Take(3)) + (g.Select(f => f.Name).Distinct().Count() > 3 ? " and more" : string.Empty), Id: g.Key))
+                => found.GroupBy(f => f.Id).Select(g => (Name: string.Join(", ", g.Select(f => f.Name).Distinct().Order()), Id: g.Key))
                 .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase).ToList();
             known = Listed();
             // Glasses are not items but have a list of their own.

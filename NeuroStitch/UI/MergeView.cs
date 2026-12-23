@@ -28,6 +28,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
     private bool _choosingMain;
     private bool _choosingOther;
     private string _search = string.Empty;
+    private string _pairSearch = string.Empty;
     private string _name = string.Empty;
 
     private Task<Preview>? _previewing;
@@ -47,20 +48,65 @@ public sealed class MergeView(MergeLive live, Logger logger)
             LookAtMods();
 
         NeuroStyle.Note("Puts a mod and its versions for other bodies together into one new mod. It also works with other mods, like a top and shoes. Your old mods stay as they are.");
+        if (_main == null)
+        {
+            using (Im.Disabled(_merging != null))
+                DrawMain();
+            DrawMessage();
+            if (_main == null)
+                DrawPairs();
+            return;
+        }
+
+        // What you choose on the left and what you get on the right, or below each other in a narrow window.
+        var room = Im.ContentRegion.Available;
+        if (room.X < 2f * NeuroStyle.RoomFor(44, 360f))
+        {
+            DrawChoices();
+            DrawOutcome(190f * ImGuiHelpers.GlobalScale);
+            return;
+        }
+
+        var half = MathF.Floor((room.X - Im.Style.ItemSpacing.X) * 0.5f);
+        using (var left = Im.Child.Begin("mergechoices"u8, new Vector2(half, room.Y), true))
+        {
+            if (left)
+                DrawChoices();
+        }
+
+        Im.Line.Same();
+        using var right = Im.Child.Begin("mergeoutcome"u8, new Vector2(0, room.Y), true);
+        if (right)
+            DrawOutcome(0f);
+    }
+
+    private void DrawChoices()
+    {
+        using var busy = Im.Disabled(_merging != null);
+        DrawMain();
+        if (_main != null)
+            DrawOthers();
+    }
+
+    /// <param name="listHeight">How high the list of options is, or 0 for all the room there is.</param>
+    private void DrawOutcome(float listHeight)
+    {
+        if (_main == null)
+            return;
+
         using (Im.Disabled(_merging != null))
         {
-            DrawMain();
-            if (_main != null)
+            if (_others.Count == 0)
             {
-                DrawOthers();
-                DrawPreview();
-                DrawMerge();
+                NeuroStyle.Section("3. What you get", string.Empty, NeuroStyle.Choice);
+                NeuroStyle.Note("Add a mod first. Then you see here which options the new mod will have.");
             }
+
+            DrawPreview(listHeight);
+            DrawMerge();
         }
 
         DrawMessage();
-        if (_main == null)
-            DrawPairs();
     }
 
     private static Vector2 Wide
@@ -250,7 +296,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
     {
         Im.Item.SetNextWidthFull();
         Im.Input.Text("##searchmerge"u8, ref _search, "Search your mods..."u8, maxLength: 64);
-        using var list = Im.Child.Begin($"mergeList{key}", new Vector2(0, 170f * ImGuiHelpers.GlobalScale), true);
+        using var list = Im.Child.Begin($"mergeList{key}", new Vector2(0, 300f * ImGuiHelpers.GlobalScale), true);
         if (!list)
             return null;
 
@@ -270,7 +316,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
         return picked;
     }
 
-    private void DrawPreview()
+    private void DrawPreview(float height)
     {
         if (_others.Count == 0)
             return;
@@ -288,7 +334,18 @@ public sealed class MergeView(MergeLive live, Logger logger)
             return;
         }
 
-        using (var list = Im.Child.Begin("mergePreview"u8, new Vector2(0, 190f * ImGuiHelpers.GlobalScale), true))
+        foreach (var note in plan.Notes)
+            NeuroStyle.Problem(note);
+
+        if (height <= 0f)
+        {
+            // Leaves room for the name, the button and what is said after merging.
+            var below = Im.Style.FrameHeight + NeuroStyle.TallButton + 4f * Im.Style.ItemSpacing.Y
+                + (_message.Length > 0 ? 2f * NeuroStyle.TallButton + 4f * Im.Style.TextHeight + 4f * Im.Style.ItemSpacing.Y : 0f);
+            height = MathF.Max(190f * ImGuiHelpers.GlobalScale, Im.ContentRegion.Available.Y - below);
+        }
+
+        using (var list = Im.Child.Begin("mergePreview"u8, new Vector2(0, height), true))
         {
             if (list)
             {
@@ -309,9 +366,6 @@ public sealed class MergeView(MergeLive live, Logger logger)
                 }
             }
         }
-
-        foreach (var note in plan.Notes)
-            NeuroStyle.Problem(note);
     }
 
     private void DrawMerge()
@@ -432,7 +486,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
 
     private void DrawPairs()
     {
-        NeuroStyle.Section("Found in your mods", "These look like they belong together. Click one to look at it, nothing is made yet.", NeuroStyle.Choice);
+        NeuroStyle.Section("Or pick a pair", "These look like they belong together. A click only shows what you would get.", NeuroStyle.Choice);
         if (_looking != null)
         {
             NeuroStyle.Note("Looking through your mods...");
@@ -445,14 +499,21 @@ public sealed class MergeView(MergeLive live, Logger logger)
             return;
         }
 
+        Im.Item.SetNextWidthFull();
+        Im.Input.Text("##searchpairs"u8, ref _pairSearch, "Search..."u8, maxLength: 64);
         using var list = Im.Child.Begin("mergePairs"u8, new Vector2(0, 0), true);
         if (!list)
             return;
 
-        foreach (var (main, upscales) in _pairs)
+        var found = _pairs.Where(p => p.Upscales.Select(u => u.Name).Prepend(p.Main.Name).Any(n => n.Contains(_pairSearch.Trim(), StringComparison.OrdinalIgnoreCase))).ToList();
+        if (found.Count == 0)
+            NeuroStyle.Note("Nothing with this name.");
+        foreach (var (main, upscales) in found)
         {
             using var id = Im.Id.Push(main.Folder);
-            if (Im.Selectable($"{main.Name}  +  {string.Join(", ", upscales.Select(u => ModMatcher.Label(u.Name, main.Name)))}", false))
+            var picked = Im.Selectable($"{main.Name}  +  {string.Join(", ", upscales.Select(u => ModMatcher.Label(u.Name, main.Name)))}", false);
+            CtrlHelper.AddHoverText($"{main.Name}\ntogether with\n{string.Join("\n", upscales.Select(u => u.Name))}");
+            if (picked)
                 SetMain((Path.GetFileName(main.Folder), main.Name));
         }
     }
