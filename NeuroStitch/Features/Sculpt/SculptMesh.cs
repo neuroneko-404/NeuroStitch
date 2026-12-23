@@ -650,6 +650,38 @@ public sealed class SculptMesh
         _pivot = _held.Count > 0 ? RootOfTail(spots) ?? (low + high) * 0.5f : Vector3.Zero;
     }
 
+    /// <summary>For every place on which side its strand is: 1 for the left of the character, -1 for the right, 0 for things in the middle, such as a band over the head.</summary>
+    internal static int[] SidesOf(int[] triangles, Vector3[] places)
+    {
+        var (parent, used) = (Enumerable.Range(0, places.Length).ToArray(), new bool[places.Length]);
+        int Root(int v)
+        {
+            while (parent[v] != v)
+                v = parent[v] = parent[parent[v]];
+            return v;
+        }
+
+        for (var i = 0; i + 2 < triangles.Length; i += 3)
+        {
+            var (a, b, c) = (triangles[i], triangles[i + 1], triangles[i + 2]);
+            (used[a], used[b], used[c]) = (true, true, true);
+            parent[Root(a)] = Root(b);
+            parent[Root(b)] = Root(c);
+        }
+
+        var sides = new int[places.Length];
+        foreach (var strand in Enumerable.Range(0, places.Length).Where(v => used[v]).GroupBy(Root))
+        {
+            // Hair of an ear may reach a bit over the middle, but something as far on both sides belongs to neither.
+            var (low, high) = (strand.Min(v => places[v].X), strand.Max(v => places[v].X));
+            var side = high <= 0f ? -1 : low >= 0f ? 1 : -low < high * 0.35f ? 1 : high < -low * 0.35f ? -1 : 0;
+            foreach (var v in strand)
+                sides[v] = side;
+        }
+
+        return sides;
+    }
+
     private float[]? _alongTail;
 
     /// <summary>Where a tail is attached, so it turns and grows from there and does not come off the body. Null if this is not a whole tail.</summary>

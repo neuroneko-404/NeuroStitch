@@ -145,7 +145,7 @@ public sealed class PoseGizmo
     {
         var scale = ImGuiHelpers.GlobalScale;
         tangent = Vector2.Zero;
-        if (Mode != PoseGizmoMode.Rotation && Vector2.Distance(mouse, _middle) <= 9f * scale)
+        if (Mode != PoseGizmoMode.Rotation && Vector2.Distance(mouse, _middle) <= (Mode == PoseGizmoMode.Scale ? 13f : 9f) * scale)
             return Center;
 
         var best = None;
@@ -225,7 +225,15 @@ public sealed class PoseGizmo
             dl.Shape.TriangleFilled(tip + forward * 0.5f, tip - forward * 0.5f + side, tip - forward * 0.5f - side, color);
         }
 
-        if (Mode != PoseGizmoMode.Rotation)
+        if (Mode == PoseGizmoMode.Scale)
+        {
+            // Bigger than the ends of the lines, as this is the one most people want.
+            var half = new Vector2((active == Center ? 11f : 9f) * scale);
+            dl.Shape.RectangleFilled(_middle - half, _middle + half, Color(Center, active == Center, usable, false), 2f * scale);
+            if (active == Center && !IsDragging)
+                Im.Tooltip.Set("Drag this to scale all sides at once.\nThe colored ends scale only one side.");
+        }
+        else if (Mode != PoseGizmoMode.Rotation)
             dl.Shape.CircleFilled(_middle, (active == Center ? 7f : 5.5f) * scale, Color(Center, active == Center, usable, false));
 
         var pointed = hovered ? ModeAt(mouse) : -1;

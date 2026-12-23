@@ -258,13 +258,20 @@ public sealed class SculptPiece
     }
 
     /// <summary>Which places belong to a set of objects that is moved together.</summary>
-    /// <param name="set">A part with all its layers, and one of its <see cref="ObjectsOf"/>, or -1 for all of them.</param>
+    /// <param name="set">A part with all its layers, and one of its <see cref="ObjectsOf"/>, -1 for all of them, or <see cref="LeftSide"/> or <see cref="RightSide"/>.</param>
     public bool[] PlacesOf(IEnumerable<(int Part, int Object)> set)
     {
         var found = new bool[Places.Length];
         foreach (var (part, thing) in set)
         {
-            var of = ObjectsOf(part).Of;
+            var of = thing < -1 ? SidesOf(part) : ObjectsOf(part).Of;
+            if (thing < -1)
+            {
+                for (var v = 0; v < found.Length; v++)
+                    found[v] |= of[v] == thing;
+                continue;
+            }
+
             for (var v = 0; v < found.Length; v++)
                 found[v] |= of[v] >= 0 && (thing < 0 || of[v] == thing);
         }
@@ -292,6 +299,35 @@ public sealed class SculptPiece
     {
         var name = Part.PartNames[part].Name;
         return _objects.TryGetValue(name, out var known) ? known : _objects[name] = FindObjects(name);
+    }
+
+    /// <summary>Instead of an object of a part: all of the part that is on the left or the right side of the character.</summary>
+    public const int LeftSide = -2, RightSide = -3;
+
+    private readonly Dictionary<string, int[]> _sides = new();
+
+    /// <summary>
+    /// For every place on which side of the character its strand of a part is: <see cref="LeftSide"/>, <see cref="RightSide"/> or 0 for things in the middle.
+    /// Fur of two ears often touches in the middle, so here only what is really joined counts as one.
+    /// </summary>
+    private int[] SidesOf(int part)
+    {
+        var name = Part.PartNames[part].Name;
+        if (_sides.TryGetValue(name, out var known))
+            return known;
+
+        _ = Shown;
+        var corners = Enumerable.Range(0, _corners.Length / 3).Where(t => Part.PartNames[Part.TriangleParts[t]].Name == name)
+            .SelectMany(t => new[] { _corners[t * 3], _corners[t * 3 + 1], _corners[t * 3 + 2] }).ToArray();
+        return _sides[name] = SculptMesh.SidesOf(corners, Part.Positions).Select(s => s > 0 ? LeftSide : s < 0 ? RightSide : 0).ToArray();
+    }
+
+    /// <summary>What some parts have on the left and on the right of the character, such as all layers and piercings of one ear.</summary>
+    public ((int Part, int Object)[] Left, (int Part, int Object)[] Right) OnSides(IEnumerable<(int Part, int Object)> set)
+    {
+        var parts = set.Select(s => s.Part).ToList();
+        return (parts.Where(p => SidesOf(p).Contains(LeftSide)).Select(p => (p, LeftSide)).ToArray(),
+            parts.Where(p => SidesOf(p).Contains(RightSide)).Select(p => (p, RightSide)).ToArray());
     }
 
     // Things closer together than this belong together, such as the loose hairs of one ear.

@@ -333,25 +333,36 @@ public sealed partial class ClothesView
         if (!Shows(piece, ears) || !Shows(piece, tail))
             return;
 
+        // As in the list below, the first part with a name stands for all its layers.
+        (int Part, int Object)[] Set(List<string> ids)
+            => ids.Where(id => !piece.IsOff(id)).Select(id => Array.Find(piece.Part.PartNames, p => p.Id == id).Name).Distinct()
+                .Select(n => (Array.FindIndex(piece.Part.PartNames, p => p.Name == n), -1)).ToArray();
+
+        var both = Set(ears);
+        var (left, right) = piece.OnSides(both);
         var half = WideButton(2);
-        foreach (var (name, ids) in new[] { ("Both ears", ears), ("Whole tail", tail) })
+        foreach (var (name, set) in new[] { ("Left ear", left), ("Right ear", right), ("Both ears", both), ("Whole tail", Set(tail)) })
         {
-            // As in the list below, the first part with a name stands for all its layers.
-            var set = ids.Where(id => !piece.IsOff(id)).Select(id => Array.Find(piece.Part.PartNames, p => p.Id == id).Name).Distinct()
-                .Select(n => (Part: Array.FindIndex(piece.Part.PartNames, p => p.Name == n), Object: -1)).ToArray();
+            if (left.Length == 0 || right.Length == 0)
+            {
+                if (name is "Left ear" or "Right ear")
+                    continue;
+            }
+
             var isPicked = set.All(s => _moveSet.Contains(s));
-            if (name == "Whole tail")
+            if (name is "Right ear" or "Whole tail")
                 Im.Line.Same();
             if (NeuroStyle.Button(name, $"set{name}", isPicked ? NeuroStyle.Selected : NeuroStyle.Choice, half))
             {
-                var rest = Im.Io.KeyControl ? _moveSet.Where(m => set.All(s => s.Part != m.Part)).ToArray() : [];
+                var rest = Im.Io.KeyControl ? _moveSet.Where(m => set.All(s => s.Part != m.Part || s.Object != m.Object && s.Object < -1 && m.Object < -1)).ToArray() : [];
                 _moveSet = Im.Io.KeyControl && isPicked ? rest : [.. rest, .. set];
                 _spot = _moveSet.Length == 0 ? -1 : Array.IndexOf(piece.SpotsOf(_moveSet), true);
                 if (!UsesGizmo)
                     _tool = SculptTool.Move;
             }
             CtrlHelper.AddHoverText(name == "Whole tail" ? "Picks everything of the tail, with its bows and beads. The ears stay where they are."
-                : "Picks both ears. The tail stays where it is.\nFor one ear: click it in the view.");
+                : name == "Both ears" ? "Picks both ears. The tail stays where it is."
+                : "Picks everything on this ear, with its fur, bows and piercings.\nLeft and right are those of your character.");
         }
     }
 
