@@ -34,6 +34,7 @@ public sealed partial class ClothesView
         Pick(null);
         (_hiding, _choosing, _offered) = (false, false, false);
         _clothes.PutAside(Settings);
+        ForgetStitch();
         // The whole body, not where the view was zoomed in the last time.
         (_focus, _frame, _yaw, _pitch) = (Guid.Empty, true, 0f, 0.1f);
         _configuration.Save();
@@ -69,11 +70,14 @@ public sealed partial class ClothesView
 
     private float _saveHeight;
 
+    // What Save said last, shown right below it.
+    private string _saveMessage = string.Empty;
+
     /// <summary>With one mod open, Save stays in view at the bottom while the steps above it scroll.</summary>
     private void DrawEditTools()
     {
         var room = Im.ContentRegion.Available;
-        if (OpenClothes is not [{ } preset] || _saveHeight > room.Y * 0.45f)
+        if (OpenClothes is not [{ } preset] || _saveHeight <= 0f || _saveHeight > room.Y * 0.45f)
         {
             DrawSteps(false);
             return;
@@ -126,7 +130,7 @@ public sealed partial class ClothesView
 
         if (_loadingItems)
             Im.TextWrapped("Loading..."u8);
-        else if (_itemMessage.Length > 0)
+        else if (_itemMessage.Length > 0 && (OpenClothes.Count != 1 || _itemMessage != _saveMessage))
             Im.TextWrapped($"{_itemMessage}");
 
         var open = OpenClothes;
@@ -221,15 +225,20 @@ public sealed partial class ClothesView
                     {
                         _sure = default;
                         AddToMod(preset, pieces);
+                        _saveMessage = _itemMessage;
                     }
                     else
                     {
                         _sure = ($"save{preset.Id}", Environment.TickCount64 + 5000);
                         _itemMessage = $"\"{old}\" is in the mod already, and its changes are not in this view. Click again to replace it, or use Save as a new version to keep both.";
+                        _saveMessage = _itemMessage;
                     }
                 }
             }
             CtrlHelper.AddHoverText($"Saves the clothes the way you see them now as an option of the mod, and turns it on.\nIn Penumbra it is under \"{ModOptionWriter.GroupName}\": pick Off there to get the original back.\n\nIt works without this plugin too, and the maker's own files are never changed.");
+            // The steps above can be scrolled away, so what happened is told here too.
+            if (_saveMessage.Length > 0 && _saveMessage == _itemMessage)
+                Im.TextWrapped(_saveMessage);
             if (ready && !item.IsChanged)
                 NeuroStyle.Note("Nothing to save yet: change or hide something first.");
         }

@@ -169,6 +169,16 @@ public sealed class MergeView(MergeLive live, Logger logger)
             (_known, _pairs) = (looking.Result.Mods, looking.Result.Pairs);
             if (looking.Result.Problem.Length > 0)
                 (_message, _wrong) = (looking.Result.Problem, true);
+
+            // The mod was chosen before its versions for other bodies were found.
+            if (_main is { } chosen && _others.Count == 0 && _awaitsUpscales)
+            {
+                AddUpscales(chosen);
+                if (_others.Count > 0)
+                    Changed();
+            }
+
+            _awaitsUpscales = false;
         }
 
         if (_previewing is { IsCompleted: true } previewing)
@@ -255,10 +265,18 @@ public sealed class MergeView(MergeLive live, Logger logger)
         _main = mod;
         _others.Clear();
         _name = string.Empty;
-        // What clearly belongs to it is there already.
+        _awaitsUpscales = _looking != null;
+        AddUpscales(mod);
+        Changed();
+    }
+
+    private bool _awaitsUpscales;
+
+    /// <summary>What clearly belongs to a mod is there already.</summary>
+    private void AddUpscales((string Folder, string Name) mod)
+    {
         if (_known.FirstOrDefault(k => Path.GetFileName(k.Folder) == mod.Folder) is { } main)
             _others.AddRange(_known.Where(k => ModMatcher.IsUpscaleOf(k, main)).GroupBy(k => (k.Name, k.Models.Count)).Select(g => (Path.GetFileName(g.First().Folder), g.First().Name)));
-        Changed();
     }
 
     private void DrawOthers()
@@ -269,6 +287,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
             using var id = Im.Id.Push(i);
             if (NeuroStyle.Button("Remove", "mergeremove", NeuroStyle.Clipboard, new Vector2(80f * ImGuiHelpers.GlobalScale, 0)))
             {
+                _awaitsUpscales = false;
                 _others.RemoveAt(i);
                 Changed();
                 break;

@@ -5,7 +5,7 @@
   "Description": "Brush, move and hide parts of clothes from your mods in a 3D view, make toggles for them, stitch pieces of different mods into one new mod, and merge whole mods with their upscales. Everything is saved in your mods as Penumbra options. Parts of it come from the Neuro Bone Editor, which is based on Customize+ by Risa and Contributors.",
   "InternalName": "NeuroStitch",
   "ApplicableVersion": "any",
-  "AssemblyVersion": "0.1.0.10",
+  "AssemblyVersion": "0.1.0.11",
   "RepoUrl": "https://github.com/neuroneko-404/NeuroStitch",
   "Tags": [ "Penumbra", "Clothes", "Mods", "Appearance" ]
 }

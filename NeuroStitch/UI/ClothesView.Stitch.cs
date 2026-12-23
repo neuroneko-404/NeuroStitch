@@ -57,6 +57,18 @@ public sealed partial class ClothesView
 
     private bool _stitchPage;
 
+    /// <summary>For a blank start: not the name and choices of the last stitch.</summary>
+    private void ForgetStitch()
+    {
+        (_stitchName, _stitchMessage, _stitchBroken) = (string.Empty, string.Empty, false);
+        (_newFit, _search) = (string.Empty, string.Empty);
+        _stitchOut.Clear();
+        _stitchOnto.Clear();
+        _stitchInto.Clear();
+        _stitchSeen.Clear();
+        _stitchLands.Clear();
+    }
+
     /// <summary>The Stitch tab: the same view, with only what is needed to put pieces together.</summary>
     public void DrawStitchPage()
         => DrawPage(true);

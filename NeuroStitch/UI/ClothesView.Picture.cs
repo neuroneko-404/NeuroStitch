@@ -150,6 +150,7 @@ public sealed partial class ClothesView
     public bool Rest()
     {
         FinishStroke();
+        SaveBrushSize(true);
         TakeStored(true);
         // What was loaded but not looked at is just loaded again.
         if (_loaded != null)
