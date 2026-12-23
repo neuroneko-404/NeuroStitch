@@ -1,6 +1,7 @@
 using System.Threading.Tasks;
 using Dalamud.Interface.Textures;
 using Dalamud.Interface.Textures.TextureWraps;
+using Dalamud.Interface;
 using Dalamud.Interface.Utility;
 using Dalamud.Plugin.Services;
 using NeuroStitch.Features;
@@ -12,20 +13,53 @@ namespace NeuroStitch.UI;
 /// <summary>Shape the skin of the character with brushes. Presets and brushes on the left, the model on the right.</summary>
 public sealed partial class ClothesView : IDisposable
 {
-    private static readonly (SculptTool Tool, string Name, string Help)[] Tools =
+    // The same groups, names and pictures as in the Neuro Bone Editor.
+    private static readonly (string Title, (SculptTool Tool, string Name, FontAwesomeIcon Icon, string Help)[] Tools)[] ToolGroups =
     [
-        (SculptTool.Move, "Move", "Click a spot on the clothes, then drag the arrows in the corner to move it."),
-        (SculptTool.Rotate, "Rotate", "Click a spot on the clothes, then drag the rings in the corner to turn it."),
-        (SculptTool.Scale, "Scale", "Click a spot on the clothes, then drag in the corner to make it bigger or smaller. The middle does all directions at once."),
-        (SculptTool.Grab, "Grab", "Take hold of the fabric and drag it where you want it. What is around it follows softly.\nScroll while you drag to take more or less along.\nBlender calls this proportional editing."),
-        (SculptTool.PullOut, "Pull out", "Hold the mouse on the clothes to pull them outwards."),
-        (SculptTool.PushIn, "Push in", "Hold the mouse on the clothes to push them inwards."),
-        (SculptTool.Smooth, "Smooth", "Softens bumps and edges. Small details get softer too."),
-        (SculptTool.Relax, "Relax", "Evens out fabric that you stretched, without changing the shape much. Does nothing where you changed nothing."),
-        (SculptTool.Bridge, "Bridge", "Fills dips, so the fabric goes straight across them. What sticks out stays as it is."),
-        (SculptTool.Restore, "Restore", "Paints the original shape back."),
-        (SculptTool.Shrinkwrap, "Shrinkwrap", "Lays what you brush snugly onto the skin below.\nGreat for tights and stockings, or where skin pokes through.")
+        ("Shape",
+        [
+            (SculptTool.PullOut, "Pull out", FontAwesomeIcon.ArrowUp, "Hold the mouse on the clothes to pull them outwards."),
+            (SculptTool.PushIn, "Push in", FontAwesomeIcon.ArrowDown, "Hold the mouse on the clothes to push them inwards."),
+            (SculptTool.Grab, "Grab", FontAwesomeIcon.HandRock, "Take hold of the fabric and drag it where you want it. What is around it follows softly.\nScroll while you drag to take more or less along.\nBlender calls this proportional editing."),
+            (SculptTool.Puff, "Puff", FontAwesomeIcon.Cloud, "Blows the fabric up in every direction, such as for puffy sleeves.\nHold Ctrl to make it thinner."),
+            (SculptTool.Crease, "Crease", FontAwesomeIcon.PenNib, "Draws a sharp, deep line, such as a fold or a seam. A small brush works best.\nHold Ctrl to draw a raised line."),
+            (SculptTool.Pinch, "Pinch", FontAwesomeIcon.CompressArrowsAlt, "Pulls the fabric together, for a sharper line. Draw along the line you want."),
+            (SculptTool.Flatten, "Flatten", FontAwesomeIcon.GripLines, "Makes bumps and dips under the brush flat."),
+            (SculptTool.Bridge, "Bridge", FontAwesomeIcon.Archway, "Fills dips, so the fabric goes straight across them. What sticks out stays as it is."),
+            (SculptTool.Shrinkwrap, "Shrinkwrap", FontAwesomeIcon.Compress, "Lays what you brush snugly onto the skin below.\nGreat for tights and stockings, or where skin pokes through.")
+        ]),
+        ("Clean up",
+        [
+            (SculptTool.Smooth, "Smooth", FontAwesomeIcon.Water, "Softens bumps and edges. Small details get softer too."),
+            (SculptTool.Relax, "Relax", FontAwesomeIcon.Feather, "Evens out fabric that you stretched, without changing the shape much. Does nothing where you changed nothing."),
+            (SculptTool.Restore, "Restore", FontAwesomeIcon.Eraser, "Paints the original shape back.")
+        ]),
+        ("Protect",
+        [
+            (SculptTool.Protect, "Protect", FontAwesomeIcon.ShieldAlt, "Paint over fabric that has to stay as it is. It turns dark green, and no brush can change it.\nHold Ctrl to paint it away again.")
+        ]),
+        ("With arrows",
+        [
+            (SculptTool.Move, "Move", FontAwesomeIcon.ArrowsAlt, "Click a spot on the clothes, then drag the arrows in the corner to move it."),
+            (SculptTool.Rotate, "Rotate", FontAwesomeIcon.SyncAlt, "Click a spot on the clothes, then drag the rings in the corner to turn it."),
+            (SculptTool.Scale, "Scale", FontAwesomeIcon.ExpandArrowsAlt, "Click a spot on the clothes, then drag in the corner to make it bigger or smaller. The middle does all directions at once.")
+        ])
     ];
+
+    /// <summary>A brush: its picture with the name below it.</summary>
+    private static bool ToolTile(string name, FontAwesomeIcon icon, bool selected, Vector2 size)
+    {
+        var clicked = NeuroStyle.Button(string.Empty, $"tool{name}", selected ? NeuroStyle.Selected : NeuroStyle.Choice, size);
+        var (min, max) = (Im.Item.Bounds.Minimum, Im.Item.Bounds.Maximum);
+        var middle = (min.X + max.X) * 0.5f;
+        NeuroStyle.Icon(icon, new Vector2(middle, min.Y + size.Y * 0.32f));
+        var text = Im.Font.CalculateSize(name);
+        Im.Window.DrawList.Text(new Vector2(middle - text.X * 0.5f, max.Y - text.Y - 4f * ImGuiHelpers.GlobalScale), new Rgba32(26, 20, 38, (byte)(255 * Im.Style.Alpha)), $"{name}");
+        return clicked;
+    }
+
+    private static bool MovesByDistance(SculptTool tool)
+        => tool is SculptTool.PullOut or SculptTool.PushIn or SculptTool.Puff or SculptTool.Crease;
 
     private static readonly (SculptGroup Group, string Name)[] PartNames =
         [(SculptGroup.Body, "Body"), (SculptGroup.Face, "Face"), (SculptGroup.Ear, "Ears"), (SculptGroup.Tail, "Tail"), (SculptGroup.Hair, "Hair")];
@@ -214,40 +248,47 @@ public sealed partial class ClothesView : IDisposable
 
     private void DrawBrush()
     {
-        // A part or piece as a whole has three tools, which fit on one row.
-        var inRow = _partMode || MovesWhole ? 3 : 2;
-        var size = WideButton(inRow);
-        var count = 0;
-        for (var i = 0; i < Tools.Length; i++)
+        // A piece or part as a whole can only be moved, turned and sized.
+        var whole = _partMode || MovesWhole;
+        var tile = WideButton(3) with { Y = Im.Font.CalculateSize("X"u8).Y * 2f + 14f * ImGuiHelpers.GlobalScale };
+        foreach (var (title, tools) in ToolGroups)
         {
-            var (tool, name, help) = Tools[i];
-            // A piece or part as a whole can only be moved, turned and sized.
-            if ((_partMode || MovesWhole) && tool is not (SculptTool.Move or SculptTool.Rotate or SculptTool.Scale))
-                continue;
-            // Not for hair: tests showed it bends strands, as hair is made to sit partly inside the scalp.
-            if (tool == SculptTool.Shrinkwrap && (_piece == null || _piece.IsHair))
+            if (whole && tools[0].Tool != SculptTool.Move)
                 continue;
 
-            if (count++ % inRow != 0)
-                Im.Line.Same();
-            if (NeuroStyle.Button(name, $"tool{i}", tool == _tool ? NeuroStyle.Selected : NeuroStyle.Choice, size))
-                _tool = tool;
+            if (!whole)
+                NeuroStyle.Note(title);
+            var count = 0;
+            foreach (var (tool, name, icon, help) in tools)
+            {
+                // Not for hair: tests showed it bends strands, as hair is made to sit partly inside the scalp.
+                if (tool == SculptTool.Shrinkwrap && (_piece == null || _piece.IsHair))
+                    continue;
 
-            CtrlHelper.AddHoverText(help);
+                if (count++ % 3 != 0)
+                    Im.Line.Same();
+                if (ToolTile(name, icon, tool == _tool, tile) && !_painting)
+                    _tool = tool;
+                CtrlHelper.AddHoverText(whole ? $"{name} what you picked, with the arrows in the corner of the view." : help);
+            }
+
+            if (tools[0].Tool == SculptTool.Protect)
+                DrawProtectButtons(tile);
         }
 
         if (_partMode || MovesWhole)
         {
-            DrawUndo();
+            DrawReset();
             return;
         }
 
         Im.Line.Spacing();
         Settings.BrushSize = DrawSlider("Size", "##size", Settings.BrushSize, $"{Settings.BrushSize:F0} mm", 5f, 250f, "How big the brush is. The circle in the view shows it.\nHigher: changes a wide area softly.\nLower: only changes a small detail.");
-        if (_tool is SculptTool.PullOut or SculptTool.PushIn)
+        if (MovesByDistance(_tool))
             Settings.PullSpeed = DrawSlider("Strength", "##speed", Settings.PullSpeed, $"{Settings.PullSpeed:F0} mm per second", 1f, 60f, "How fast the fabric moves while you hold the mouse.\nHigher: big changes quickly.\nLower: slower and easier to control. Start low if you are new to this.");
         else if (_tool != SculptTool.Grab && !UsesGizmo)
             Settings.SmoothStrength = DrawSlider("Strength", "##strength", Settings.SmoothStrength, $"{Settings.SmoothStrength:F0} of 100", 1f, 100f, "How strongly the brush works while you hold the mouse.\nHigher: you see the change right away.\nLower: small steps, easier to stop in time.");
+        Settings.Hardness = DrawSlider("Edge", "##edge", Settings.Hardness, Settings.Hardness < 1f ? "soft" : $"{Settings.Hardness:F0} of 100 hard", 0f, 100f, "How the brush fades out.\nSoft: for big round shapes.\nHard: works up to its edge, for small details.");
         if (Target is { AtLimit: true })
         {
             using (Im.Color.Push(ImGuiColor.Text, NeuroStyle.Wrong))
@@ -265,48 +306,54 @@ public sealed partial class ClothesView : IDisposable
         CtrlHelper.AddHoverText("On: what you do on one side also happens on the other side, so both stay the same.\nOff: only the side you touch changes.");
 
         Im.Line.Spacing();
-        DrawUndo();
+        DrawReset();
     }
 
+    private void DrawProtectButtons(Vector2 tile)
+    {
+        using var busy = Im.Disabled(_loading || _painting || Target == null);
+        Im.Line.Same();
+        if (ToolTile("Swap", FontAwesomeIcon.ExchangeAlt, false, tile))
+            Target?.SwapProtected();
+        CtrlHelper.AddHoverText("Protects everything of this piece that is not protected now, and lets the rest go.\nHandy to change only one small area: paint that area, then press this.");
+        Im.Line.Same();
+        if (ToolTile("Clear", FontAwesomeIcon.Times, false, tile))
+            Target?.ProtectNothing();
+        CtrlHelper.AddHoverText("Protects nothing any more. What you changed stays as it is.");
+    }
+
+    /// <summary>First above the picture, in the same place as in the Neuro Bone Editor.</summary>
     private void DrawUndo()
     {
-        var half = WideButton(2);
+        var size = new Vector2(30f * ImGuiHelpers.GlobalScale, 0);
+        var moves = _stitchPage || MovesWhole;
+        foreach (var undo in (ReadOnlySpan<bool>)[true, false])
+        {
+            var can = moves ? (undo ? _moves : _undoneMoves).Count > 0 : Target is { } shape && (undo ? shape.CanUndo : shape.CanRedo);
+            if (NeuroStyle.IconButton(undo ? "undo" : "redo", undo ? FontAwesomeIcon.Undo : FontAwesomeIcon.Redo, size, _loading || _painting || _moving || !can))
+            {
+                if (moves)
+                {
+                    StepMove(undo ? _moves : _undoneMoves, undo ? _undoneMoves : _moves);
+                }
+                else
+                {
+                    if (undo)
+                        Target!.Undo();
+                    else
+                        Target!.Redo();
+                    SaveShape();
+                }
+            }
+
+            CtrlHelper.AddHoverText(undo ? "Undo: takes back the last thing you did.\nPress it again to go back further." : "Redo: brings back what you undid.");
+            Im.Line.Same();
+        }
+    }
+
+    private void DrawReset()
+    {
         var target = Target;
-        using (Im.Disabled(_loading || (MovesWhole ? _moves.Count == 0 : target is not { CanUndo: true })))
-        {
-            if (Im.Button("Undo##undo"u8, half))
-            {
-                if (MovesWhole)
-                {
-                    StepMove(_moves, _undoneMoves);
-                }
-                else
-                {
-                    target!.Undo();
-                    SaveShape();
-                }
-            }
-        }
-        CtrlHelper.AddHoverText("Takes back the last thing you did.\nPress it again to go back further.");
-
-        Im.Line.Same();
-        using (Im.Disabled(_loading || (MovesWhole ? _undoneMoves.Count == 0 : target is not { CanRedo: true })))
-        {
-            if (Im.Button("Redo##redo"u8, half))
-            {
-                if (MovesWhole)
-                {
-                    StepMove(_undoneMoves, _moves);
-                }
-                else
-                {
-                    target!.Redo();
-                    SaveShape();
-                }
-            }
-        }
-        CtrlHelper.AddHoverText("Pressed Undo too often? This brings the change back.");
-
         // Moving a whole piece has a reset of its own.
         if (MovesWhole)
             return;
@@ -497,6 +544,7 @@ public sealed partial class ClothesView : IDisposable
     private void DrawView()
     {
         var scale = ImGuiHelpers.GlobalScale;
+        DrawUndo();
         if (NeuroStyle.Button("Front", "front", NeuroStyle.View, Vector2.Zero))
             (_yaw, _pitch) = (0f, 0.1f);
         Im.Line.Same();
@@ -561,8 +609,8 @@ public sealed partial class ClothesView : IDisposable
                 : _hiding ? "Click a part of the clothes to hide it."
                 : _piece == null ? "Click a piece of the clothes to edit it."
                 : _partMode ? _moveSet.Length == 0 ? "Click what you want to move. Ctrl+click adds more to it." : "Drag in the corner to move what is lit up. Hold Shift for small steps."
-                : Tools.First(t => t.Tool == _tool).Help);
-        NeuroStyle.Note(_pieces.Count > 0 && _shaping && !_partMode ? "Look around: drag next to the clothes or hold Alt to turn, right-drag to move, scroll to zoom." : "Look around: drag to turn, right-drag to move, scroll to zoom.");
+                : ToolGroups.SelectMany(g => g.Tools).First(t => t.Tool == _tool).Help);
+        NeuroStyle.Note(_pieces.Count > 0 && _shaping && !_partMode ? "Look around: drag next to the clothes or hold Alt to turn, right-drag to move, scroll to zoom. Shift smooths, Ctrl does the opposite, Ctrl+scroll sizes the brush." : "Look around: drag to turn, right-drag to move, scroll to zoom.");
     }
 
     private void DrawScene(SculptMesh mesh, Vector2 min, Vector2 max, Vector2 mouse, Vector2 delta, bool hovered, bool pressed)
@@ -592,6 +640,7 @@ public sealed partial class ClothesView : IDisposable
         }
 
         var target = Target ?? mesh;
+        target.Hardness = Settings.Hardness * 0.01f;
         var groups = target == mesh ? _shown : SculptGroup.All;
         // In a still pose the gizmo would not sit on what it moves, so it waits.
         var gizmo = UsesGizmo && _viewPose == null;
@@ -641,7 +690,9 @@ public sealed partial class ClothesView : IDisposable
             if (Im.Mouse.IsDown(MouseButton.Right))
                 _pan += delta;
             var wheel = Im.Io.MouseWheel;
-            if (wheel != 0)
+            if (wheel != 0 && Im.Io.KeyControl && _shaping && _piece != null && !_partMode)
+                Settings.BrushSize = Math.Clamp(Settings.BrushSize * MathF.Pow(1.12f, wheel), 5f, 250f);
+            else if (wheel != 0)
                 _scale = Math.Clamp(_scale * MathF.Pow(1.12f, wheel), 30f, 30000f);
         }
 
@@ -656,12 +707,10 @@ public sealed partial class ClothesView : IDisposable
             if (_viewPose == null && _canvas.Rasterizer.DepthAt((int)place.X, (int)place.Y) is { } depth)
                 hit = Vector3.Transform(new Vector3(place, depth), back);
 
-            // Ctrl+click picks a whole part, also while a brush is on.
-            if (pressed && Im.Io.KeyControl && !_stitchPage && _shaping && _piece != null && !_partMode && !_hiding && !overGizmo && !_painting && hit != null)
+            // Ctrl+click picks a whole part. With a brush, Ctrl makes it do the opposite.
+            if (pressed && Im.Io.KeyControl && UsesGizmo && !_stitchPage && _shaping && _piece != null && !_partMode && !_hiding && !overGizmo && !_painting && hit != null)
             {
                 (_partMode, _moveSet, _spot) = (true, [], -1);
-                if (!UsesGizmo)
-                    _tool = SculptTool.Move;
             }
 
             if (!_stitchPage && (_hiding || _piece == null || _partMode) && _pieces.Count > 0 && !_painting)
@@ -760,7 +809,10 @@ public sealed partial class ClothesView : IDisposable
         _painting = true;
         _lastHit = hit;
         _grabMove = Vector3.Zero;
-        mesh.BeginStroke();
+        if (_tool == SculptTool.Protect)
+            mesh.BeginProtect();
+        else
+            mesh.BeginStroke();
         if (_tool == SculptTool.Grab)
             mesh.BeginGrab(hit, Settings.BrushSize * 0.001f, Settings.Mirror, groups);
         else if (_partMode && _piece != null)
@@ -879,17 +931,38 @@ public sealed partial class ClothesView : IDisposable
 
         mesh.WrapTarget = _tool == SculptTool.Shrinkwrap && _shaping && _piece != null ? WrapTo(_piece) : null;
 
+        // Shift smooths with any brush, and letting go goes on with the brush.
+        var protect = _tool == SculptTool.Protect;
+        var opposite = Im.Io.KeyControl;
+        var tool = Im.Io.KeyShift && !protect ? SculptTool.Smooth : _tool switch
+        {
+            SculptTool.PullOut when opposite => SculptTool.PushIn,
+            SculptTool.PushIn when opposite => SculptTool.PullOut,
+            _ => _tool
+        };
+
         // A slow frame should not make one big jump.
         var time = Math.Clamp(Im.Io.DeltaTime, 0f, 0.1f);
         var radius = Settings.BrushSize * 0.001f;
-        var amount = _tool is SculptTool.PullOut or SculptTool.PushIn ? Settings.PullSpeed * 0.001f * time : Settings.SmoothStrength * 0.01f * time * 15f;
+        var amount = MovesByDistance(tool) ? Settings.PullSpeed * 0.001f * time : Settings.SmoothStrength * 0.01f * time * 15f;
+        // These two change the shape itself, so they go slower.
+        if (tool is SculptTool.Pinch or SculptTool.Flatten)
+            amount *= tool == SculptTool.Pinch ? opposite ? -0.2f : 0.2f : 0.4f;
+        if (opposite && (tool is SculptTool.Puff or SculptTool.Crease))
+            amount = -amount;
 
         // Fill the way since the last frame, so a fast stroke is a line and not a row of dots.
         var steps = Math.Clamp((int)MathF.Ceiling(Vector3.Distance(_lastHit, goal) / (radius * 0.3f)), 1, 6);
         for (var i = 1; i <= steps; i++)
         {
             var spot = Vector3.Lerp(_lastHit, goal, i / (float)steps);
-            mesh.Dab(_tool, spot, mesh.FacingAt(spot, toViewer), radius, amount / steps, limit, Settings.Mirror, groups);
+            if (protect)
+            {
+                mesh.Protect(spot, mesh.FacingAt(spot, toViewer), radius, (opposite ? -amount : amount) / steps, Settings.Mirror, groups);
+                continue;
+            }
+
+            mesh.Dab(tool, spot, mesh.FacingAt(spot, toViewer), radius, amount / steps, limit, Settings.Mirror, groups);
         }
 
         _lastHit = goal;

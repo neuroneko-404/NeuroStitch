@@ -67,7 +67,34 @@ public sealed partial class ClothesView
             Im.Text(title);
     }
 
+    private float _saveHeight;
+
+    /// <summary>With one mod open, Save stays in view at the bottom while the steps above it scroll.</summary>
     private void DrawEditTools()
+    {
+        var room = Im.ContentRegion.Available;
+        if (OpenClothes is not [{ } preset] || _saveHeight > room.Y * 0.45f)
+        {
+            DrawSteps(false);
+            return;
+        }
+
+        var gap = 2f * Im.Style.ItemSpacing.Y;
+        using (var steps = Im.Child.Begin("steps"u8, new Vector2(room.X, room.Y - _saveHeight - gap), false))
+        {
+            if (steps)
+                DrawSteps(true);
+        }
+
+        // It can be closed by a button in the steps.
+        if (OpenClothes.Contains(preset))
+        {
+            using var wait = Im.Disabled(_painting);
+            DrawSave(preset, preset.Item);
+        }
+    }
+
+    private void DrawSteps(bool saveIsBelow)
     {
         NeuroStyle.Note("Change clothes from your mods by hand, and save them in the mod.");
         Im.Line.Spacing();
@@ -112,10 +139,10 @@ public sealed partial class ClothesView
 
         using var wait = Im.Disabled(_painting);
         foreach (var preset in open)
-            DrawItem(preset, preset.Item);
+            DrawItem(preset, preset.Item, saveIsBelow);
     }
 
-    private void DrawItem(ClothesPreset preset, SculptItem item)
+    private void DrawItem(ClothesPreset preset, SculptItem item, bool saveIsBelow)
     {
         using var id = Im.Id.Push(preset.Id.ToString());
         if (!NeuroStyle.Fold(_configuration, $"clothes.{preset.Id}", preset.Name, string.Empty, NeuroStyle.Choice))
@@ -159,7 +186,26 @@ public sealed partial class ClothesView
                 DrawToggleMaker(preset, item, pieces);
         }
 
-        Im.Line.Spacing();
+        if (!saveIsBelow)
+        {
+            Im.Line.Spacing();
+            DrawSave(preset, item);
+        }
+    }
+
+    private void DrawSave(ClothesPreset preset, SculptItem item)
+    {
+        using var id = Im.Id.Push($"save{preset.Id}");
+        var top = Im.Cursor.ScreenPosition.Y;
+        DrawSaveButtons(preset, item);
+        _saveHeight = Im.Cursor.ScreenPosition.Y - top;
+    }
+
+    private void DrawSaveButtons(ClothesPreset preset, SculptItem item)
+    {
+        var pieces = _pieces.Where(p => p.Item == item).ToList();
+        var inMod = item.Mod.Length > 0 && _sources != null;
+        var ready = !_loadingItems && _mesh != null && pieces.Count > 0;
         Step(inMod ? "4. Save" : "4. Try it on");
         if (inMod)
         {

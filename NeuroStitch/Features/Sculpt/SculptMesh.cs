@@ -18,6 +18,11 @@ public enum SculptTool
     Move,
     Rotate,
     Scale,
+    Pinch,
+    Flatten,
+    Protect,
+    Puff,
+    Crease,
     Shrinkwrap
 }
 
@@ -45,8 +50,13 @@ public sealed class SculptMesh
     private readonly float[] _mirrorWeights;
     private readonly Vector3[] _scratch;
 
-    private readonly List<(int[] Index, Vector3[] Old, Vector3[] New)> _undo = new();
-    private readonly List<(int[] Index, Vector3[] Old, Vector3[] New)> _redo = new();
+    // Of a step that only protected skin, X says how much.
+    private readonly List<(int[] Index, Vector3[] Old, Vector3[] New, bool Protects)> _undo = new();
+    private readonly List<(int[] Index, Vector3[] Old, Vector3[] New, bool Protects)> _redo = new();
+
+    // How much of every spot is kept safe from brushes, from 0 to 1. Only for while sculpting: it is not saved.
+    private readonly float[] _safe;
+    private float[]? _safeBefore;
     private bool _stroke;
 
     /// <summary>Where every spot is on the untouched models.</summary>
@@ -173,6 +183,7 @@ public sealed class SculptMesh
         _offsets = new Vector3[count];
         _before = new Vector3[count];
         _scratch = new Vector3[count];
+        _safe = new float[count];
         _weights = new float[count];
         _mirrorWeights = new float[count];
         _current = (Vector3[])Base.Clone();
@@ -195,6 +206,16 @@ public sealed class SculptMesh
 
     public IReadOnlyList<Vector3> Offsets
         => _offsets;
+
+    /// <summary>How much of every spot is kept safe from brushes, from 0 to 1.</summary>
+    public IReadOnlyList<float> Safe
+        => _safe;
+
+    public bool AnySafe
+        => Array.Exists(_safe, s => s > 0f);
+
+    /// <summary>From 0, a brush that fades out softly, to 1, one that works almost as much at its edge as in its middle.</summary>
+    public float Hardness { get; set; }
 
     public bool CanUndo
         => _undo.Count > 0 && !_stroke;
@@ -525,12 +546,13 @@ public sealed class SculptMesh
 
     /// <summary>How strongly a brush works on every spot, from 0 to 1.</summary>
     /// <param name="facing">If given, only skin that faces roughly this way is touched, so the brush does not reach through an arm.</param>
-    public void Weigh(float[] weights, Vector3 center, float radius, Vector3? facing, SculptGroup groups)
-        => Weigh(weights, center, radius, facing, groups, _current, _normals);
+    public void Weigh(float[] weights, Vector3 center, float radius, Vector3? facing, SculptGroup groups, bool alsoSafe = false)
+        => Weigh(weights, center, radius, facing, groups, _current, _normals, alsoSafe);
 
     /// <param name="places">From <see cref="CopyTo"/>.</param>
-    public void Weigh(float[] weights, Vector3 center, float radius, Vector3? facing, SculptGroup groups, Vector3[] places, Vector3[] normals)
+    public void Weigh(float[] weights, Vector3 center, float radius, Vector3? facing, SculptGroup groups, Vector3[] places, Vector3[] normals, bool alsoSafe = false)
     {
+        var full = Math.Clamp(Hardness, 0f, 1f) * 0.9f;
         var square = radius * radius;
         for (var v = 0; v < weights.Length; v++)
         {
@@ -539,8 +561,21 @@ public sealed class SculptMesh
             if (distance >= square || _hidden[v] || (Groups[v] & groups) == 0)
                 continue;
 
-            var weight = 1f - distance / square;
+            float weight;
+            if (full <= 0f)
+            {
+                weight = 1f - distance / square;
+            }
+            else
+            {
+                // The middle works fully, and only the ring around it fades out.
+                var ring = Math.Max(0f, (MathF.Sqrt(distance) / radius - full) / (1f - full));
+                weight = 1f - ring * ring;
+            }
+
             weight *= weight;
+            if (!alsoSafe)
+                weight *= 1f - _safe[v];
             if (facing is { } front)
                 weight *= Math.Clamp((Vector3.Dot(normals[v], front) + 0.2f) / 0.5f, 0f, 1f);
             weights[v] = weight;
@@ -571,6 +606,58 @@ public sealed class SculptMesh
     {
         Array.Copy(_offsets, _before, _offsets.Length);
         _stroke = true;
+    }
+
+    /// <summary>Starts painting which skin is kept safe.</summary>
+    public void BeginProtect()
+    {
+        _safeBefore = (float[])_safe.Clone();
+        _stroke = true;
+    }
+
+    /// <param name="amount">A share from 0 to 1, or below 0 to let the skin go again.</param>
+    public void Protect(Vector3 center, Vector3 facing, float radius, float amount, bool mirror, SculptGroup groups)
+    {
+        if (_safeBefore == null)
+            return;
+
+        Weigh(_weights, center, radius, facing, groups, true);
+        if (mirror)
+            Weigh(_mirrorWeights, Flip(center), radius, Flip(facing), groups, true);
+        else
+            Array.Clear(_mirrorWeights);
+        for (var v = 0; v < _safe.Length; v++)
+        {
+            var weight = MathF.Max(_weights[v], _mirrorWeights[v]) * Math.Clamp(MathF.Abs(amount), 0f, 1f);
+            if (weight <= 0f)
+                continue;
+
+            // Almost is not enough: skin that is protected may not move at all.
+            var now = amount > 0f ? _safe[v] + (1f - _safe[v]) * weight : _safe[v] * (1f - weight);
+            _safe[v] = now > 0.97f ? 1f : now < 0.03f && amount < 0f ? 0f : now;
+        }
+
+        Version++;
+    }
+
+    /// <summary>Lets all skin go again.</summary>
+    public void ProtectNothing()
+        => ChangeSafe(_ => 0f);
+
+    /// <summary>Protects what was not, and the other way around.</summary>
+    public void SwapProtected()
+        => ChangeSafe(s => 1f - s);
+
+    private void ChangeSafe(Func<float, float> change)
+    {
+        if (_stroke)
+            return;
+
+        BeginProtect();
+        for (var v = 0; v < _safe.Length; v++)
+            _safe[v] = change(_safe[v]);
+        Version++;
+        EndStroke();
     }
 
     /// <summary>Marks what the Grab tool holds. Call after <see cref="BeginStroke"/>.</summary>
@@ -641,7 +728,7 @@ public sealed class SculptMesh
         var (low, high) = (new Vector3(float.MaxValue), new Vector3(float.MinValue));
         for (var v = 0; v < _weights.Length; v++)
         {
-            _weights[v] = spots[v] ? 1f : 0f;
+            _weights[v] = spots[v] ? 1f - _safe[v] : 0f;
             if (spots[v])
                 (low, high) = (Vector3.Min(low, _current[v]), Vector3.Max(high, _current[v]));
         }
@@ -813,7 +900,7 @@ public sealed class SculptMesh
         return EndStroke();
     }
 
-    /// <param name="amount">Distance for Pull out and Push in; for the others a share from 0 to 1.</param>
+    /// <param name="amount">Distance for Pull out, Push in, Puff and Crease; for the others a share from 0 to 1. Below 0 does the opposite.</param>
     public void Dab(SculptTool tool, Vector3 center, Vector3 facing, float radius, float amount, float limit, bool mirror, SculptGroup groups)
     {
         Weigh(_weights, center, radius, facing, groups);
@@ -831,6 +918,10 @@ public sealed class SculptMesh
             return;
         }
 
+        // Flatten works towards one flat plane through the middle of what is under the brush.
+        var (middle, mirrorMiddle) = tool == SculptTool.Flatten
+            ? (AveragePlace(_weights, center), mirror ? AveragePlace(_mirrorWeights, Flip(center)) : default)
+            : default;
         foreach (var v in _held)
         {
             var weight = MathF.Max(_weights[v], _mirrorWeights[v]);
@@ -872,6 +963,58 @@ public sealed class SculptMesh
                     _scratch[v] = Limit(_offsets[v], _offsets[v] + step, limit);
                     break;
                 }
+                case SculptTool.Puff:
+                {
+                    // Every spot goes its own way, so it gets round. The spots next to it count too, or small bumps would grow into spikes.
+                    var way = _normals[v];
+                    var (start, end) = (_neighborStart[v], _neighborStart[v + 1]);
+                    for (var i = start; i < end; i++)
+                        way += _normals[_neighbors[i]] / (end - start);
+                    if (way.LengthSquared() < 1e-8f)
+                        break;
+
+                    var step = Vector3.Normalize(way) * (amount * weight);
+                    _scratch[v] = Limit(_offsets[v], _offsets[v] + step, limit);
+                    AtLimit |= Stopped(_scratch[v], _offsets[v] + step);
+                    break;
+                }
+                case SculptTool.Crease:
+                {
+                    // Deep only in the middle of the brush, while the skin next to it is pulled towards the line.
+                    var (one, two) = (_weights[v], _mirrorWeights[v]);
+                    var deep = front * (one * one * one) + mirrorFront * (two * two * two);
+                    var together = Along(center - _current[v], front) * one + (mirror ? Along(Flip(center) - _current[v], mirrorFront) * two : Vector3.Zero);
+                    var share = Math.Min(MathF.Abs(amount) / MathF.Max(radius, 1e-4f) * 3f, 1f) * RoomToPinch(v);
+                    var step = together * share - deep * amount;
+                    if (one + two > 1f)
+                        step /= one + two;
+                    _scratch[v] = Limit(_offsets[v], _offsets[v] + step, limit);
+                    AtLimit |= Stopped(_scratch[v], _offsets[v] + step);
+                    break;
+                }
+                case SculptTool.Pinch:
+                {
+                    // Along the skin and not into it, so it gets a sharper line and not a hole.
+                    var step = Along(center - _current[v], front) * _weights[v] + (mirror ? Along(Flip(center) - _current[v], mirrorFront) * _mirrorWeights[v] : Vector3.Zero);
+                    step *= amount > 0f ? Math.Min(amount, 1f) * RoomToPinch(v) : Math.Max(amount, -1f);
+                    _scratch[v] = Limit(_offsets[v], _offsets[v] + step, limit);
+                    AtLimit |= Stopped(_scratch[v], _offsets[v] + step);
+                    break;
+                }
+                case SculptTool.Flatten:
+                {
+                    // Skin that turns away at the side of the brush comes along less, or it would be pressed together.
+                    var step = front * (Vector3.Dot(middle - _current[v], front) * _weights[v] * Facing(v, front));
+                    if (mirror)
+                        step += mirrorFront * (Vector3.Dot(mirrorMiddle - _current[v], mirrorFront) * _mirrorWeights[v] * Facing(v, mirrorFront));
+                    // Where both sides of the mirror meet, they share the way.
+                    if (_weights[v] + _mirrorWeights[v] > 1f)
+                        step /= _weights[v] + _mirrorWeights[v];
+                    step *= Math.Clamp(amount, 0f, 1f);
+                    _scratch[v] = Limit(_offsets[v], _offsets[v] + step, limit);
+                    AtLimit |= Stopped(_scratch[v], _offsets[v] + step);
+                    break;
+                }
                 case SculptTool.Restore:
                 {
                     var left = _offsets[v] * (1f - weight * Math.Clamp(amount, 0f, 1f));
@@ -881,9 +1024,87 @@ public sealed class SculptMesh
             }
         }
 
+        if (tool is SculptTool.Pinch or SculptTool.Flatten or SculptTool.PullOut or SculptTool.PushIn or SculptTool.Puff or SculptTool.Crease)
+            KeepFromFolding();
         foreach (var v in _held)
             _offsets[v] = _scratch[v];
         ChangedAt(_held);
+    }
+
+    /// <summary>Spots whose skin would fold over, or be pressed to almost nothing, stay where they are.</summary>
+    private void KeepFromFolding()
+    {
+        FindAround();
+        var around = _aroundStart!;
+        // Every spot that stays can make the skin next to it fold, so look again a few times.
+        for (var round = 0; round < 4; round++)
+        {
+            var again = false;
+            foreach (var v in _held)
+            {
+                if (_scratch[v] == _offsets[v])
+                    continue;
+
+                for (var i = around[v]; i < around[v + 1]; i++)
+                {
+                    var (a, b, c) = (_triangles[_around[i]], _triangles[_around[i] + 1], _triangles[_around[i] + 2]);
+                    var now = Vector3.Cross(_current[b] - _current[a], _current[c] - _current[a]);
+                    var (na, nb, nc) = (Base[a] + Wanted(a), Base[b] + Wanted(b), Base[c] + Wanted(c));
+                    var next = Vector3.Cross(nb - na, nc - na);
+                    var first = Vector3.Cross(Base[b] - Base[a], Base[c] - Base[a]);
+                    var made = first.Length();
+                    // Many small turns make a fold too, so it is also held against the body as it was made.
+                    float Turned(Vector3 way)
+                        => way.Length() * made is var size and > 1e-20f ? Vector3.Dot(way, first) / size : 1f;
+                    var turned = Turned(next);
+                    var folds = turned < 0.3f && turned < Turned(now);
+                    if (!folds && Vector3.Dot(now, next) > 0.5f * now.Length() * next.Length() && (next.Length() > 0.12f * made || next.Length() >= now.Length()))
+                        continue;
+
+                    _scratch[v] = _offsets[v];
+                    again = true;
+                    break;
+                }
+            }
+
+            if (!again)
+                return;
+        }
+    }
+
+    // Spots outside of the brush do not move.
+    private Vector3 Wanted(int v)
+        => MathF.Max(_weights[v], _mirrorWeights[v]) > 0f ? _scratch[v] : _offsets[v];
+
+    private static Vector3 Along(Vector3 way, Vector3 normal)
+        => way - normal * Vector3.Dot(way, normal);
+
+    private float Facing(int v, Vector3 front)
+        => Math.Clamp((Vector3.Dot(_normals[v], front) - 0.2f) / 0.5f, 0f, 1f);
+
+    /// <summary>From 1 to 0: skin that was already pushed together a lot does not go any further, or it would fold.</summary>
+    private float RoomToPinch(int v)
+    {
+        var (now, made) = (0f, 0f);
+        for (var i = _neighborStart[v]; i < _neighborStart[v + 1]; i++)
+        {
+            now += Vector3.Distance(_current[v], _current[_neighbors[i]]);
+            made += Vector3.Distance(Base[v], Base[_neighbors[i]]);
+        }
+
+        return made <= 0f ? 0f : Math.Clamp((now / made - 0.5f) / 0.3f, 0f, 1f);
+    }
+
+    private Vector3 AveragePlace(float[] weights, Vector3 fallback)
+    {
+        var (sum, total) = (Vector3.Zero, 0f);
+        foreach (var v in _held)
+        {
+            sum += _current[v] * weights[v];
+            total += weights[v];
+        }
+
+        return total > 1e-6f ? sum / total : fallback;
     }
 
     private Vector3 AverageNormal(float[] weights, Vector3 fallback)
@@ -916,15 +1137,43 @@ public sealed class SculptMesh
             return false;
 
         _stroke = false;
+        if (_safeBefore is { } before)
+        {
+            _safeBefore = null;
+            var changed = Enumerable.Range(0, _safe.Length).Where(v => _safe[v] != before[v]).ToArray();
+            if (changed.Length > 0)
+                Remember((changed, changed.Select(v => new Vector3(before[v], 0f, 0f)).ToArray(), changed.Select(v => new Vector3(_safe[v], 0f, 0f)).ToArray(), true));
+            // The shape is still the same.
+            return false;
+        }
+
         var moved = Enumerable.Range(0, _offsets.Length).Where(v => _offsets[v] != _before[v]).ToArray();
         if (moved.Length == 0)
             return false;
 
-        _undo.Add((moved, moved.Select(v => _before[v]).ToArray(), moved.Select(v => _offsets[v]).ToArray()));
+        Remember((moved, moved.Select(v => _before[v]).ToArray(), moved.Select(v => _offsets[v]).ToArray(), false));
+        return true;
+    }
+
+    private void Remember((int[], Vector3[], Vector3[], bool) step)
+    {
+        _undo.Add(step);
         if (_undo.Count > MaxUndo)
             _undo.RemoveAt(0);
         _redo.Clear();
-        return true;
+    }
+
+    private void Put(int[] index, Vector3[] values, bool protects)
+    {
+        for (var i = 0; i < index.Length; i++)
+        {
+            if (protects)
+                _safe[index[i]] = values[i].X;
+            else
+                _offsets[index[i]] = values[i];
+        }
+
+        Changed();
     }
 
     public void Undo()
@@ -935,9 +1184,7 @@ public sealed class SculptMesh
         var step = _undo[^1];
         _undo.RemoveAt(_undo.Count - 1);
         _redo.Add(step);
-        for (var i = 0; i < step.Index.Length; i++)
-            _offsets[step.Index[i]] = step.Old[i];
-        Changed();
+        Put(step.Index, step.Old, step.Protects);
     }
 
     public void Redo()
@@ -948,9 +1195,7 @@ public sealed class SculptMesh
         var step = _redo[^1];
         _redo.RemoveAt(_redo.Count - 1);
         _undo.Add(step);
-        for (var i = 0; i < step.Index.Length; i++)
-            _offsets[step.Index[i]] = step.New[i];
-        Changed();
+        Put(step.Index, step.New, step.Protects);
     }
 
     /// <summary>Takes over a whole new shape at once. Can be undone.</summary>
@@ -980,7 +1225,8 @@ public sealed class SculptMesh
     {
         _undo.Clear();
         _redo.Clear();
-        _stroke = false;
+        (_stroke, _safeBefore) = (false, null);
+        Array.Clear(_safe);
         offsets.CopyTo(_offsets, 0);
         Changed();
     }

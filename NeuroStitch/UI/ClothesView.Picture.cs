@@ -87,6 +87,7 @@ public sealed partial class ClothesView
         public Vector3? BrushFacing { get; init; }
         public float Radius { get; init; }
         public bool Mirror { get; init; }
+        public bool Protecting { get; init; }
         public SculptGroup Shown { get; init; }
         public SculptGroup OwnHidden { get; init; }
         public required HashSet<string?> Replaced { get; init; }
@@ -237,6 +238,7 @@ public sealed partial class ClothesView
             hash.Add(one);
         hash.Add(_litObject);
         hash.Add(target.Version);
+        hash.Add(target.Hardness);
         hash.Add(_lit);
         hash.Add(_litBit);
         hash.Add(_configuration.UISettings.PolygonLook);
@@ -304,6 +306,7 @@ public sealed partial class ClothesView
             Brush = brush,
             BrushFacing = _tool == SculptTool.Grab || UsesGizmo ? null : skin ? toViewer : Vector3.Normalize(_piece!.Place.Back(toViewer)),
             Radius = Settings.BrushSize * 0.001f,
+            Protecting = _tool == SculptTool.Protect,
             Mirror = Settings.Mirror,
             Shown = _shown,
             Replaced = worn.Where(ReplacesSkin).Select(p => ReplacedBy(p.Key)).ToHashSet(),
@@ -338,9 +341,9 @@ public sealed partial class ClothesView
         if (scene is { Brush: { } spot, TargetPlaces: { } there })
         {
             Vector3? facing = scene.BrushFacing is { } way ? SculptMesh.FacingAt(spot, way, there.Places, there.Normals) : null;
-            target.Weigh(_glow, spot, scene.Radius, facing, groups, there.Places, there.Normals);
+            target.Weigh(_glow, spot, scene.Radius, facing, groups, there.Places, there.Normals, scene.Protecting);
             if (scene.Mirror)
-                target.Weigh(_glowMirror, spot with { X = -spot.X }, scene.Radius, facing is { } f ? f with { X = -f.X } : null, groups, there.Places, there.Normals);
+                target.Weigh(_glowMirror, spot with { X = -spot.X }, scene.Radius, facing is { } f ? f with { X = -f.X } : null, groups, there.Places, there.Normals, scene.Protecting);
         }
 
         var lit = scene.LitBit >= 0 && scene.LitBit < mesh.Pieces.Count ? mesh.Pieces[scene.LitBit].Indices.ToHashSet() : null;
@@ -418,6 +421,9 @@ public sealed partial class ClothesView
     }
 
     /// <summary>Adds the clothes to the picture, behind the spots of the body in the same lists.</summary>
+    // What the Protect brush keeps as it is.
+    private static readonly Vector3 SafeColor = new(0.20f, 0.42f, 0.36f);
+
     private void DrawPieces(Scene scene, int start)
     {
         var (view, toViewer, look) = (scene.View, scene.ToViewer, scene.Look);
@@ -430,6 +436,7 @@ public sealed partial class ClothesView
                 continue;
 
             var color = picked && !shaping ? new Vector3(0.96f, 0.72f, 0.85f) : new Vector3(0.95f, 0.82f, 0.6f);
+            var safe = piece.Shape.Safe;
             // In a still pose, the piece moves with the bones it was made for.
             var (places, ways) = (copy.Places, copy.Normals);
             if (scene.Still is { } still && piece.Part.Positions.Length == count)
@@ -451,7 +458,8 @@ public sealed partial class ClothesView
                 for (var v = block * 4096; v < Math.Min(count, (block + 1) * 4096); v++)
                 {
                     _corners[from + v] = Vector3.Transform(places[v], view);
-                    var own = shaping ? BrushColor(color, MathF.Max(_glow[piece.Spots[v]], _glowMirror[piece.Spots[v]])) : color;
+                    var plain = shaping ? Vector3.Lerp(color, SafeColor, 0.85f * safe[piece.Spots[v]]) : color;
+                    var own = shaping ? BrushColor(plain, MathF.Max(_glow[piece.Spots[v]], _glowMirror[piece.Spots[v]])) : color;
                     if (scene.AnyLit)
                         own = lit?[v] == true ? LitColor : own * Dimmed;
                     _colors[from + v] = own * (60f + 165f * MathF.Abs(Vector3.Dot(ways[v], toViewer)));

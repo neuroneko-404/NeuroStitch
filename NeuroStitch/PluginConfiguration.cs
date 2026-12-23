@@ -49,6 +49,7 @@ public sealed class PluginConfiguration
         public float BrushSize { get; set; } = 60f;
         public float PullSpeed { get; set; } = 10f;
         public float SmoothStrength { get; set; } = 30f;
+        public float Hardness { get; set; }
         public float Limit { get; set; } = 50f;
     }
 

@@ -243,17 +243,9 @@ public sealed partial class ClothesView
         // The view has the arrows, with Position, Rotation and Scale below them.
         NeuroStyle.Note("Drag the arrows at the top right of the view to move, rotate or scale it.");
 
-        var half = WideButton(2);
-        using (Im.Disabled(_moves.Count == 0 || _moving))
-        {
-            if (Im.Button("Undo##stitchundo"u8, half))
-                StepMove(_moves, _undoneMoves);
-        }
-        CtrlHelper.AddHoverText("Takes back the last time you moved, turned or sized a piece.");
-        Im.Line.Same();
         using (Im.Disabled(!piece.Item.Places.ContainsKey(piece.Key) || _moving))
         {
-            if (Im.Button("Reset this piece##stitchback"u8, half) && ClothesOf(piece.Item) is { } preset)
+            if (Im.Button("Reset this piece##stitchback"u8, WideButton(1)) && ClothesOf(piece.Item) is { } preset)
             {
                 Remember(piece.Item, piece.Key, piece.Item.Places.GetValueOrDefault(piece.Key));
                 piece.Item.Places.Remove(piece.Key);

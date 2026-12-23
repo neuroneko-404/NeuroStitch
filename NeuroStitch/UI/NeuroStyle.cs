@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Dalamud.Interface;
 using Dalamud.Interface.Utility;
 using NeuroStitch.Features;
 
@@ -23,6 +24,24 @@ public static class NeuroStyle
             .Push(ImGuiColor.ButtonActive, color with { X = color.X * 0.85f, Y = color.Y * 0.85f, Z = color.Z * 0.85f })
             .Push(ImGuiColor.Text, DarkText);
         return Im.Button($"{label}###{id}", size);
+    }
+
+    public static void Icon(FontAwesomeIcon icon, Vector2 center)
+    {
+        var symbol = new AwesomeIcon(icon);
+        var color = new Rgba32((byte)(DarkText.X * 255), (byte)(DarkText.Y * 255), (byte)(DarkText.Z * 255), (byte)(255 * Im.Style.Alpha));
+        using (AwesomeIcon.Font.Push())
+            Im.Window.DrawList.Text((center - Im.Font.CalculateSize(symbol.Span) * 0.5f).Round(), color, symbol.Span);
+    }
+
+    /// <summary>A light blue button with only a picture on it. Undo and redo look like this everywhere.</summary>
+    public static bool IconButton(string id, FontAwesomeIcon icon, Vector2 size, bool disabled)
+    {
+        using var off = Im.Disabled(disabled);
+        var clicked = Button(string.Empty, id, Choice, size);
+        var bounds = Im.Item.Bounds;
+        Icon(icon, (bounds.Minimum + bounds.Maximum) * 0.5f);
+        return clicked;
     }
 
     /// <summary>Wide enough for a text of so many letters, also with a large font, and never less than this.</summary>
