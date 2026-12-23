@@ -8,8 +8,11 @@ public sealed partial class ClothesView
 {
     // Move, Rotate and Scale work on one part of the piece, such as a bow, and all of it goes along.
     private bool _partMode;
+
+    /// <summary>Whether the brush was used last, so the next piece starts with it too. Else a click picks a whole part.</summary>
+    private bool _likesBrush;
     /// <summary>
-    /// What is moved together in "One part": parts, and for each one loose object of it, such as one of two ears, or -1 for all of it.
+    /// What is moved together in "Whole part": parts, and for each one loose object of it, such as one of two ears, or -1 for all of it.
     /// Never changed, only replaced, as the picture that is being drawn may still use it.
     /// </summary>
     private (int Part, int Object)[] _moveSet = [];
@@ -189,17 +192,17 @@ public sealed partial class ClothesView
 
         using var indent = Im.Indent();
         var third = WideButton(3);
-        if (NeuroStyle.Button("Brush", "modebrush", _shaping && !_partMode ? NeuroStyle.Selected : NeuroStyle.Choice, third))
-            (_shaping, _partMode, _moveSet, _spot) = (true, false, [], -1);
-        CtrlHelper.AddHoverText("Shape it with brushes: pull out, push in, smooth and more.");
-        Im.Line.Same();
-        if (NeuroStyle.Button("One part", "modepart", _partMode ? NeuroStyle.Selected : NeuroStyle.Choice, third))
+        if (NeuroStyle.Button("Whole part", "modepart", _partMode ? NeuroStyle.Selected : NeuroStyle.Choice, third))
         {
-            (_shaping, _partMode, _moveSet, _spot, _hiding) = (true, true, [], -1, false);
+            (_shaping, _partMode, _moveSet, _spot, _hiding, _likesBrush) = (true, true, [], -1, false, false);
             if (!UsesGizmo)
                 _tool = SculptTool.Move;
         }
-        CtrlHelper.AddHoverText("Move, turn or size only one part, such as a bow, a belt or one ear. The rest stays where it is.");
+        CtrlHelper.AddHoverText("Move, turn or size one whole thing, such as a bow, a belt or one ear. The rest stays where it is.");
+        Im.Line.Same();
+        if (NeuroStyle.Button("Brush", "modebrush", _shaping && !_partMode ? NeuroStyle.Selected : NeuroStyle.Choice, third))
+            (_shaping, _partMode, _moveSet, _spot, _likesBrush) = (true, false, [], -1, true);
+        CtrlHelper.AddHoverText("Shape it with brushes: pull out, push in, smooth and more.");
         Im.Line.Same();
         if (NeuroStyle.Button("All of it", "modewhole", MovesWhole ? NeuroStyle.Selected : NeuroStyle.Choice, third))
         {
@@ -211,7 +214,7 @@ public sealed partial class ClothesView
 
         if (_partMode)
         {
-            NeuroStyle.Note("Click in the view for one object, such as one ear, or pick here for the set. Ctrl+click adds more.");
+            NeuroStyle.Note("Point at something, such as one ear: it lights up. Click to pick it. Ctrl+click adds more.");
             // Parts with the same name are layers of the same thing, so they are one line.
             foreach (var layers in piece.Parts.Where(p => !piece.IsOff(p.Id) && !piece.ModTurnsOff(p.Attributes)).GroupBy(p => p.Name).ToList())
             {
@@ -314,7 +317,9 @@ public sealed partial class ClothesView
     private void EditPiece(SculptPiece piece)
     {
         Pick(piece);
-        (_shaping, _hiding) = (true, false);
+        (_shaping, _hiding, _partMode) = (true, false, !_likesBrush);
+        if (_partMode && !UsesGizmo)
+            _tool = SculptTool.Move;
     }
 
     /// <summary>Picks a part to move, turn and size. With Ctrl held it is added to what was picked already, or taken out again.</summary>

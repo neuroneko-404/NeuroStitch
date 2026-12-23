@@ -1008,7 +1008,7 @@ public static partial class ModelMeshLoader
             Meshes = meshes.ToArray(),
             Materials = meshes.Distinct().Where(m => mdl.Meshes[m].MaterialIndex < mdl.Materials.Length).ToDictionary(m => m, m => mdl.Materials[mdl.Meshes[m].MaterialIndex]),
             TriangleParts = triangleParts.ToArray(),
-            PartNames = partNames.ToArray(),
+            PartNames = TellTailFromEars(mdl, first, partNames).ToArray(),
             Shapes = shapes,
             BoneNames = mdl.Bones,
             InfluenceStart = influenceStart.ToArray(),

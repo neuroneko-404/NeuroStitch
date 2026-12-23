@@ -148,6 +148,38 @@ public static partial class ModelMeshLoader
         return name.Replace('_', ' ').Trim();
     }
 
+    /// <summary>
+    /// Some tails use the material of the ears for the core of the tail. Parts with the same name count as layers of one thing,
+    /// so the core would move and hide together with an ear. Here it gets a name of its own. Only for the view: toggles keep the names they have.
+    /// </summary>
+    private static List<(string Id, string Name, string[] Attributes)> TellTailFromEars(MdlFile mdl, int firstMesh, List<(string Id, string Name, string[] Attributes)> parts)
+    {
+        var shared = parts.GroupBy(p => p.Name).Where(g => g.Select(p => MeshOf(p.Id)).Distinct().Count() > 1).Select(g => g.Key).ToHashSet();
+        if (shared.Count == 0)
+            return parts;
+
+        // Null: not a model with tail and head bones. A mesh that is partly ears has the ears split off already.
+        var onHead = parts.Where(p => shared.Contains(p.Name)).Select(p => MeshOf(p.Id)).Distinct()
+            .ToDictionary(m => m, m => OnHead(mdl, firstMesh + m) is { Length: > 0 } head ? head.Count(h => h) * 2 > head.Length : (bool?)null);
+        foreach (var name in shared)
+        {
+            var meshes = parts.Where(p => p.Name == name).Select(p => onHead[MeshOf(p.Id)]).ToList();
+            if (!meshes.Contains(true) || !meshes.Contains(false))
+                continue;
+
+            for (var i = 0; i < parts.Count; i++)
+            {
+                if (parts[i].Name == name && onHead[MeshOf(parts[i].Id)] == false)
+                    parts[i] = parts[i] with { Name = $"{name} (part of the tail)" };
+            }
+        }
+
+        return parts;
+
+        static int MeshOf(string id)
+            => int.Parse(id[..id.IndexOf('.')], System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     private static IEnumerable<(string Name, int Corner, int Vertex)> ShapeChanges(MdlFile mdl, int meshIndex, int lod)
     {
         foreach (var shape in mdl.Shapes)

@@ -640,6 +640,14 @@ public sealed partial class ClothesView : IDisposable
             if (_viewPose == null && _canvas.Rasterizer.DepthAt((int)place.X, (int)place.Y) is { } depth)
                 hit = Vector3.Transform(new Vector3(place, depth), back);
 
+            // Ctrl+click picks a whole part, also while a brush is on.
+            if (pressed && Im.Io.KeyControl && !_stitchPage && _shaping && _piece != null && !_partMode && !_hiding && !overGizmo && !_painting && hit != null)
+            {
+                (_partMode, _moveSet, _spot) = (true, [], -1);
+                if (!UsesGizmo)
+                    _tool = SculptTool.Move;
+            }
+
             if (!_stitchPage && (_hiding || _piece == null || _partMode) && _pieces.Count > 0 && !_painting)
             {
                 clickable = PointAtPart(hovered && !_turning && !overGizmo && !_gizmo.IsDragging ? hit : null, clicked);

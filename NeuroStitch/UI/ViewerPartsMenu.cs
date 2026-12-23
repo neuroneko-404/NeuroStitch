@@ -322,7 +322,8 @@ public sealed class ViewerPartsMenu
     {
         var words = name.ToLowerInvariant().Split(' ');
         bool Has(params string[] any) => words.Any(any.Contains);
-        return Has("hrn") ? "Horns"
+        return name.EndsWith("(part of the tail)", StringComparison.Ordinal) ? "Tail"
+            : Has("hrn") ? "Horns"
             : Has("mim") || words.Any(w => w.StartsWith("ears") || w.EndsWith("ears") || w is "ear" or "ear2") ? "Ears"
             : Has("iri") ? "Eyes"
             : Has("teeth") ? "Teeth"
