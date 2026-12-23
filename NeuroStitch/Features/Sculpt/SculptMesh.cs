@@ -647,7 +647,39 @@ public sealed class SculptMesh
         }
 
         FindHeld();
-        _pivot = _held.Count > 0 ? (low + high) * 0.5f : Vector3.Zero;
+        _pivot = _held.Count > 0 ? RootOfTail(spots) ?? (low + high) * 0.5f : Vector3.Zero;
+    }
+
+    private float[]? _alongTail;
+
+    /// <summary>Where a tail is attached, so it turns and grows from there and does not come off the body. Null if this is not a whole tail.</summary>
+    private Vector3? RootOfTail(bool[] spots)
+    {
+        if (_alongTail == null)
+        {
+            _alongTail = new float[Base.Length];
+            Array.Fill(_alongTail, float.NaN);
+            foreach (var (model, joined) in Models.Zip(Joined))
+            {
+                if (!model.BoneNames.Any(b => b.StartsWith("n_sippo", StringComparison.Ordinal)) || model.InfluenceStart.Length <= joined.Length)
+                    continue;
+
+                for (var v = 0; v < joined.Length; v++)
+                {
+                    var along = ModelMeshLoader.AlongTail(Enumerable.Range(model.InfluenceStart[v], model.InfluenceStart[v + 1] - model.InfluenceStart[v])
+                        .Select(i => (model.BoneNames[model.InfluenceBones[i]], model.InfluenceWeights[i])));
+                    if (float.IsFinite(along))
+                        _alongTail[joined[v]] = along;
+                }
+            }
+        }
+
+        var tail = Enumerable.Range(0, spots.Length).Where(v => spots[v] && float.IsFinite(_alongTail[v])).OrderBy(v => _alongTail[v]).ToList();
+        if (tail.Count < 20 || _alongTail[tail[^1]] - _alongTail[tail[0]] < 2.5f)
+            return null;
+
+        var root = tail.Take(Math.Max(6, tail.Count / 50)).ToList();
+        return root.Aggregate(Vector3.Zero, (sum, v) => sum + _current[v]) / root.Count;
     }
 
     /// <summary>Everything is counted from the start of the stroke.</summary>
