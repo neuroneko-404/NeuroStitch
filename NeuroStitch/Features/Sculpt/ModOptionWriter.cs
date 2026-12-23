@@ -127,7 +127,7 @@ public static class ModOptionWriter
 
         Backup(mod, file, backups);
         Write(file, together ? meta : group);
-        DeleteUnused(mod, replaced, group);
+        DeleteUnused(mod, replaced, group, backups);
     }
 
     /// <summary>The fits this plugin saved in a mod, by name. Empty if there are none, or the mod can not be read.</summary>
@@ -188,7 +188,7 @@ public static class ModOptionWriter
         }
 
         // The mod does not know about them anymore, so now they can go.
-        DeleteUnused(mod, models, group);
+        DeleteUnused(mod, models, group, backups);
         return true;
     }
 
@@ -434,11 +434,14 @@ public static class ModOptionWriter
         }
 
         if (!restore)
-            TidyCopies(mod, notes, places.SelectMany(p => p.Files.Properties()).Select(p => Same((string?)p.Value ?? string.Empty)).ToHashSet());
+            TidyCopies(mod, notes, places.SelectMany(p => p.Files.Properties()).Select(p => Same((string?)p.Value ?? string.Empty)).ToHashSet(), backups);
     }
 
     /// <summary>Which file of the mod every listening copy was made from.</summary>
     private const string NotesFile = "made_from.json";
+
+    /// <summary>The same, from the folder of the mod.</summary>
+    public static readonly string NotesPath = Path.Combine(Folder, Originals, NotesFile);
 
     private static string Same(string file)
         => file.Replace('\\', '/').ToLowerInvariant();
@@ -464,7 +467,7 @@ public static class ModOptionWriter
         => Write(Path.Combine(mod, Folder, Originals, NotesFile), new JObject(notes.OrderBy(n => n.Key, StringComparer.Ordinal).Select(n => new JProperty(n.Key, new JObject { ["From"] = n.Value.From, ["Key"] = n.Value.Key }))));
 
     /// <summary>Deletes listening copies that nothing points to anymore. Never touches anything outside of their own folder.</summary>
-    private static void TidyCopies(string mod, Dictionary<string, (string From, string Key)> notes, HashSet<string> used)
+    private static void TidyCopies(string mod, Dictionary<string, (string From, string Key)> notes, HashSet<string> used, string backups)
     {
         var folder = Path.Combine(mod, Folder, Originals);
         if (!Directory.Exists(folder))
@@ -473,7 +476,7 @@ public static class ModOptionWriter
         try
         {
             foreach (var file in Directory.GetFiles(folder, "*.mdl").Where(f => !used.Contains(Same($"{Folder}/{Originals}/{Path.GetFileName(f)}"))))
-                File.Delete(file);
+                ModHistory.Retire(mod, file, backups);
             var left = notes.Where(n => used.Contains(n.Key)).ToDictionary(n => n.Key, n => n.Value);
             if (left.Count > 0)
             {
@@ -585,7 +588,7 @@ public static class ModOptionWriter
     }
 
     /// <summary>Deletes models made by this class that no option uses anymore. Never touches anything outside of its own folder.</summary>
-    private static void DeleteUnused(string mod, List<string> files, JObject group)
+    private static void DeleteUnused(string mod, List<string> files, JObject group, string backups)
     {
         var used = (group["Options"] as JArray)?.OfType<JObject>().SelectMany(o => (o["Files"] as JObject)?.Properties() ?? [])
             .Select(p => Same((string?)p.Value ?? string.Empty)).ToHashSet() ?? [];
@@ -598,7 +601,7 @@ public static class ModOptionWriter
 
             try
             {
-                File.Delete(full);
+                ModHistory.Retire(mod, full, backups);
                 for (var folder = Path.GetDirectoryName(full)!; folder.Length >= own.Length - 1 && !Directory.EnumerateFileSystemEntries(folder).Any(); folder = Path.GetDirectoryName(folder)!)
                     Directory.Delete(folder);
             }
@@ -640,7 +643,7 @@ public static class ModOptionWriter
         return option;
     }
 
-    private static string SafeName(string name)
+    public static string SafeName(string name)
     {
         var kept = new string(name.Select(c => char.IsAsciiLetterOrDigit(c) || c is ' ' or '-' or '_' ? c : '_').Take(40).ToArray()).Trim();
         if (kept == name)

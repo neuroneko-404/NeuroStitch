@@ -3,7 +3,7 @@
   <PropertyGroup>
     <AssemblyName>NeuroStitch</AssemblyName>
     <RootNamespace>NeuroStitch</RootNamespace>
-    <Version>0.1.0.11</Version>
+    <Version>0.1.0.12</Version>
     <Description>Neuro Stitch</Description>
     <CopyLocalLockfileAssemblies>true</CopyLocalLockfileAssemblies>
     <OutputPath>bin\$(Configuration)\</OutputPath>
@@ -13,6 +13,7 @@
   <ItemGroup>
     <Content Include="..\Data\icon.png" Link="images\icon.png" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <Content Include="..\LICENSE.md" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <Content Include="..\LICENSE-Apache-2.0.md" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <None Include="NeuroStitch.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>

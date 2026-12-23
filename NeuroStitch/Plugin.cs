@@ -22,6 +22,9 @@ public sealed class Plugin : IDalamudPlugin
                 .AddSingleton<ClothesView>()
                 .AddSingleton<Features.Merge.MergeLive>()
                 .AddSingleton<MergeView>()
+                .AddSingleton<Features.Merge.ItemUse>()
+                .AddSingleton<ChangeView>()
+                .AddSingleton<UndoView>()
                 .AddSingleton<MainWindow>()
                 .AddSingleton<WindowManager>();
             _services.AddDalamudServices(pluginInterface);
@@ -34,7 +37,7 @@ public sealed class Plugin : IDalamudPlugin
         }
         catch (Exception ex)
         {
-            Logger.Error($"Neuro Stitch could not start: {ex}");
+            Logger.Problem($"Neuro Stitch could not start: {ex}");
             Dispose();
             throw;
         }

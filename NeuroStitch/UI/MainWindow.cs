@@ -12,6 +12,8 @@ public sealed class MainWindow : LunaWindow, IDisposable
         Edit,
         Stitch,
         Merge,
+        Change,
+        Undo,
         Settings,
     }
 
@@ -20,6 +22,8 @@ public sealed class MainWindow : LunaWindow, IDisposable
     private readonly PluginConfiguration _configuration;
     private readonly ClothesView _view;
     private readonly MergeView _merge;
+    private readonly ChangeView _change;
+    private readonly UndoView _undo;
     private readonly Dalamud.Plugin.Services.IFramework _framework;
     private Page _page;
     private int _closed;
@@ -29,10 +33,10 @@ public sealed class MainWindow : LunaWindow, IDisposable
     public static string Version
         => Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? string.Empty;
 
-    public MainWindow(PluginConfiguration configuration, ClothesView view, MergeView merge, Dalamud.Plugin.Services.IFramework framework)
+    public MainWindow(PluginConfiguration configuration, ClothesView view, MergeView merge, ChangeView change, UndoView undo, Dalamud.Plugin.Services.IFramework framework)
         : base($"Neuro Stitch {Version}###NeuroStitchMain")
     {
-        (_configuration, _view, _merge, _framework) = (configuration, view, merge, framework);
+        (_configuration, _view, _merge, _change, _undo, _framework) = (configuration, view, merge, change, undo, framework);
         IsOpen = configuration.UISettings.OpenWindowAtStart;
     }
 
@@ -65,13 +69,20 @@ public sealed class MainWindow : LunaWindow, IDisposable
         Im.Line.Same();
         DrawPageButton(Page.Merge, "Merge mods", "Put a mod and its upscales together into one mod with options for all bodies.");
         Im.Line.Same();
+        DrawPageButton(Page.Change, "Item & race", "Put a whole mod on another item of the game, or make it work for more races.");
+        Im.Line.Same();
+        DrawPageButton(Page.Undo, "Undo saves", "What Neuro Stitch saved in your mods. Put a mod back to how it was.");
+        Im.Line.Same();
         DrawPageButton(Page.Settings, "Settings", "Settings of Neuro Stitch.");
+        DrawProblem();
         Im.Separator();
         switch (_page)
         {
             case Page.Edit: _view.DrawEditPage(); break;
             case Page.Stitch: _view.DrawStitchPage(); break;
             case Page.Merge: _merge.Draw(); break;
+            case Page.Change: _change.Draw(); break;
+            case Page.Undo: _undo.Draw(); break;
             default: DrawSettings(); break;
         }
     }
@@ -93,10 +104,42 @@ public sealed class MainWindow : LunaWindow, IDisposable
             _notes = false;
     }
 
+    /// <summary>All of them fit next to each other, also in a small window.</summary>
+    private static float PageButton
+        => MathF.Max(1f, MathF.Min(130f * ImGuiHelpers.GlobalScale, MathF.Floor((Im.Window.Size.X - 2f * Im.Style.WindowPadding.X - 5f * Im.Style.ItemSpacing.X) / 6f)));
+
+    /// <summary>A bar that tells something went wrong, until it was copied or put away.</summary>
+    private static void DrawProblem()
+    {
+        if (!Problems.Unread)
+            return;
+
+        NeuroStyle.Problem("Something went wrong. Copy the problem and send it to the maker, then it can be fixed.");
+        CopyProblem();
+        Im.Line.Same();
+        if (NeuroStyle.Button("Hide", "hideproblem", NeuroStyle.View, new Vector2(80f * ImGuiHelpers.GlobalScale, 0)))
+            Problems.Unread = false;
+    }
+
+    private static void CopyProblem()
+    {
+        if (NeuroStyle.Button("Copy problem", "copyproblem", NeuroStyle.Clipboard, new Vector2(150f * ImGuiHelpers.GlobalScale, 0)))
+        {
+            Im.Clipboard.Set($"{Problems.Report(Version)}");
+            Problems.Unread = false;
+        }
+        CtrlHelper.AddHoverText("Copies what went wrong, so you can paste it in a message.\nFolders and the name of your computer's user are left out. Names of mods can be in it.");
+    }
+
     private void DrawPageButton(Page page, string name, string help)
     {
-        if (NeuroStyle.Button(name, $"page{page}", _page == page ? NeuroStyle.Selected : NeuroStyle.Choice, new Vector2(130f * ImGuiHelpers.GlobalScale, NeuroStyle.TallButton)))
+        if (NeuroStyle.Button(name, $"page{page}", _page == page ? NeuroStyle.Selected : NeuroStyle.Choice, new Vector2(PageButton, NeuroStyle.TallButton)))
+        {
+            if (page == Page.Undo && _page != page)
+                _undo.Refresh();
             _page = page;
+        }
+
         CtrlHelper.AddHoverText(help);
     }
 
@@ -110,10 +153,14 @@ public sealed class MainWindow : LunaWindow, IDisposable
         if (PatchNotes.Version.Length > 0 && NeuroStyle.Button($"What is new in {PatchNotes.Version}", "notes", NeuroStyle.Choice, new Vector2(260f * ImGuiHelpers.GlobalScale, 0)))
             _notes = true;
 
+        NeuroStyle.Section("Something not working?", "Send this to the maker, with a few words about what you did.", NeuroStyle.Choice);
+        using (Im.Id.Push("settings"u8))
+            CopyProblem();
+
         NeuroStyle.Section("Good to know", string.Empty, NeuroStyle.Choice);
         NeuroStyle.Note("Neuro Stitch is experimental, so keep a backup of your mods.");
         NeuroStyle.Note("Only trying it on? Press Take it off again in Edit clothes and your normal clothes are back.");
-        NeuroStyle.Note($"Saved in a mod? Then it stays, also without this plugin. To get the original back, open that mod in Penumbra and pick {Features.Sculpt.ModOptionWriter.Off} under \"{Features.Sculpt.ModOptionWriter.GroupName}\".");
+        NeuroStyle.Note($"Saved in a mod? Then it stays, also without this plugin. To get the original back, press Undo saves, or open that mod in Penumbra and pick {Features.Sculpt.ModOptionWriter.Off} under \"{Features.Sculpt.ModOptionWriter.GroupName}\".");
     }
 
     private void Setting(string name, string explanation, bool on, Action<bool> set)

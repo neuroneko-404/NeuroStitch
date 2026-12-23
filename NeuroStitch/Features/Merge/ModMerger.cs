@@ -106,7 +106,7 @@ public static class ModMerger
     }
 
     /// <summary>A mod only gets its own files. One that points out of its folder, by mistake or not, does not get others copied, or written somewhere else.</summary>
-    private static bool IsInside(string folder, string file)
+    internal static bool IsInside(string folder, string file)
         => Path.GetFullPath(file).StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
     private static JObject? ReadGroup(string file)
@@ -134,7 +134,7 @@ public static class ModMerger
         => (group["Options"] as JArray)?.OfType<JObject>() ?? [];
 
     /// <summary>Everything in a group that can hold files: its options, or for some kinds a list of its own.</summary>
-    private static IEnumerable<JObject> DataOf(JObject group)
+    internal static IEnumerable<JObject> DataOf(JObject group)
         => OptionsOf(group).Concat((group["Containers"] as JArray)?.OfType<JObject>() ?? []);
 
     private static IEnumerable<JProperty> FilesOf(JObject? data)
@@ -191,7 +191,7 @@ public static class ModMerger
         return words.Count is 0 or > 3 || words.Any(w => Bare(option).Contains(Bare(w), StringComparison.Ordinal)) ? option : $"{string.Join(' ', words)} {option}";
     }
 
-    private sealed class Work
+    internal sealed class Work
     {
         private readonly string _mainFolder;
         private readonly JObject _meta;
@@ -243,7 +243,7 @@ public static class ModMerger
         }
 
         /// <summary>The new mod starts with what is chosen now.</summary>
-        private static void Choose(JObject group, IReadOnlyDictionary<string, List<string>>? chosen)
+        public static void Choose(JObject group, IReadOnlyDictionary<string, List<string>>? chosen)
         {
             if (chosen?.GetValueOrDefault(NameOf(group)) is not { } names)
                 return;

@@ -120,8 +120,11 @@ public sealed partial class ClothesView : IDisposable
     private const float StrokeDetail = 0.6f;
     private bool _drawFailed;
 
-    public ClothesView(PluginConfiguration configuration, ClothesStore clothes, SculptLive live, ITextureProvider textures, Logger logger)
+    private readonly Features.Merge.ItemUse _use;
+
+    public ClothesView(PluginConfiguration configuration, ClothesStore clothes, SculptLive live, ITextureProvider textures, Features.Merge.ItemUse use, Logger logger)
     {
+        _use = use;
         _configuration = configuration;
         _clothes = clothes;
         _live = live;
@@ -510,7 +513,7 @@ public sealed partial class ClothesView : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    _logger.Error($"Loading the body to sculpt failed: {ex}");
+                    _logger.Problem($"Loading the body to sculpt failed: {ex}");
                     _loaded = Tuple.Create<SculptMesh?, string>(null, $"Loading your body failed: {ex.Message}");
                 }
             });
@@ -520,7 +523,7 @@ public sealed partial class ClothesView : IDisposable
             _loading = false;
             _watch.Failed();
             _message = "Could not ask Penumbra for your models. Is it loaded?";
-            _logger.Error($"Finding the body to sculpt failed: {ex}");
+            _logger.Problem($"Finding the body to sculpt failed: {ex}");
         }
     }
 
@@ -626,7 +629,7 @@ public sealed partial class ClothesView : IDisposable
                     // Stop instead of failing again on every frame.
                     _drawFailed = true;
                     _message = $"Could not draw your body: {ex.Message}";
-                    _logger.Error($"Drawing the sculpt view failed: {ex}");
+                    _logger.Problem($"Drawing the sculpt view failed: {ex}");
                 }
             }
 

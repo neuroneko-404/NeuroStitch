@@ -130,7 +130,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
                 }
                 catch (Exception ex)
                 {
-                    logger.Error($"Looking for upscales failed: {ex}");
+                    logger.Problem($"Looking for upscales failed: {ex}");
                     return new Look(root, [], [], "Could not look through your mods.");
                 }
             });
@@ -138,7 +138,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
         catch (Exception ex)
         {
             (_message, _wrong) = ("Could not ask Penumbra for your mods. Is it loaded?", true);
-            logger.Error($"Listing the mods failed: {ex}");
+            logger.Problem($"Listing the mods failed: {ex}");
         }
     }
 
@@ -231,7 +231,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
                 }
                 catch (Exception ex)
                 {
-                    logger.Error($"Looking at how to merge {main.Name} failed: {ex}");
+                    logger.Problem($"Looking at how to merge {main.Name} failed: {ex}");
                     return new Preview(number, null, "One of these mods could not be read, so they can not be merged.");
                 }
             });
@@ -239,7 +239,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
         catch (Exception ex)
         {
             _preview = new Preview(_number, null, "Could not ask Penumbra about these mods.");
-            logger.Error($"Asking about the mods to merge failed: {ex}");
+            logger.Problem($"Asking about the mods to merge failed: {ex}");
         }
     }
 
@@ -423,7 +423,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
                 }
                 catch (Exception ex)
                 {
-                    logger.Error($"Merging {main.Name} failed: {ex}");
+                    logger.Problem($"Merging {main.Name} failed: {ex}");
                     return new Result(string.Empty, name, ex is IOException ? $"Not merged, nothing was made. {ex.Message}" : "Not merged, nothing was made. One of the mods could not be read.");
                 }
             });
@@ -431,7 +431,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
         catch (Exception ex)
         {
             (_message, _wrong) = ("Could not ask Penumbra about these mods. Is it loaded?", true);
-            logger.Error($"Asking about the mods to merge failed: {ex}");
+            logger.Problem($"Asking about the mods to merge failed: {ex}");
         }
     }
 
@@ -457,7 +457,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
         catch (Exception ex)
         {
             (_message, _wrong) = ("The mod was written, but Penumbra did not answer. Press Rediscover in Penumbra to find it.", true);
-            logger.Error($"Giving {result.Folder} to Penumbra failed: {ex}");
+            logger.Problem($"Giving {result.Folder} to Penumbra failed: {ex}");
         }
     }
 
@@ -499,7 +499,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
         catch (Exception ex)
         {
             (_message, _wrong) = ("Penumbra did not answer. Turn the old mods off there.", true);
-            logger.Error($"Turning old mods off failed: {ex}");
+            logger.Problem($"Turning old mods off failed: {ex}");
         }
     }
 

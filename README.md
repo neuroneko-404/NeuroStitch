@@ -39,6 +39,10 @@ Neuro Stitch comes from the [Neuro Bone Editor](https://github.com/neuroneko-404
 It uses the libraries of [Penumbra and Glamourer](https://github.com/Ottermandias), [ECommons](https://github.com/NightmareXIV/ECommons) and [Dalamud](https://github.com/goatcorp/Dalamud).
 
 ## License
-Apache License 2.0, see [LICENSE.md](LICENSE.md), unless stated otherwise.
+Copyright (C) 2026 OnlyCats (neuroneko-404)
+
+Neuro Stitch is free software under the [GNU Affero General Public License, version 3](LICENSE.md) (AGPL-3.0-only), unless stated otherwise. You may use, change and share it. If you share something with this code in it, keep the credits and share its source code under the same license. It comes without any warranty.
+
+The parts that come from Customize+ are by its authors and were released under the [Apache License 2.0](LICENSE-Apache-2.0.md). Those parts were changed here. Versions up to 0.1.0.11 were released under the Apache License 2.0.
 
 ##### Final Fantasy XIV © SQUARE ENIX CO., LTD. All Rights Reserved. Neuro Stitch is not affiliated with SQUARE ENIX CO., LTD. in any way.

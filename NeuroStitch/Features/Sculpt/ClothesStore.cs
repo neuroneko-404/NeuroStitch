@@ -114,7 +114,7 @@ public sealed class ClothesStore
         }
         catch (Exception ex)
         {
-            _logger.Error($"Could not delete the saved clothes: {ex}");
+            _logger.Problem($"Could not delete the saved clothes: {ex}");
             return false;
         }
 
@@ -203,13 +203,13 @@ public sealed class ClothesStore
                 catch (Exception ex)
                 {
                     // Left where it is, so it can still be rescued by hand.
-                    _logger.Error($"Could not load the clothes {Path.GetFileName(file)}: {ex}");
+                    _logger.Problem($"Could not load the clothes {Path.GetFileName(file)}: {ex}");
                 }
             }
         }
         catch (Exception ex)
         {
-            _logger.Error($"Could not load the saved clothes: {ex}");
+            _logger.Problem($"Could not load the saved clothes: {ex}");
         }
 
         Presets.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));

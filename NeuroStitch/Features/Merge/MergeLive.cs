@@ -40,7 +40,7 @@ public sealed class MergeLive(IDalamudPluginInterface pi, IObjectTable objects, 
         var added = new AddMod(pi).Invoke(folder);
         if (added != PenumbraApiEc.Success)
         {
-            logger.Error($"Penumbra did not add {folder}: {added}");
+            logger.Problem($"Penumbra did not add {folder}: {added}");
             return (false, $"The mod was written, but Penumbra did not add it ({added}). Press Rediscover in Penumbra to find it.");
         }
 
@@ -62,7 +62,7 @@ public sealed class MergeLive(IDalamudPluginInterface pi, IObjectTable objects, 
         new TrySetModPriority(pi).Invoke(collection, folder, priority);
         if (enabled is not (PenumbraApiEc.Success or PenumbraApiEc.NothingChanged))
         {
-            logger.Error($"Penumbra did not turn {folder} on: {enabled}");
+            logger.Problem($"Penumbra did not turn {folder} on: {enabled}");
             return (false, $"The mod is in Penumbra, but it could not be turned on ({enabled}). Turn it on in Penumbra.");
         }
 

@@ -505,6 +505,7 @@ public sealed partial class ClothesView
         if (_openOnto)
         {
             _openOnto = false;
+            _use.Look();
             Im.Popup.Open("##landson"u8);
         }
 
@@ -561,15 +562,19 @@ public sealed partial class ClothesView
         if (Im.Window.Appearing)
             Im.Keyboard.SetFocusHere();
         Im.Input.Text("##ontosearch"u8, ref _ontoSearch, "Search items of the game..."u8, maxLength: 64);
+        _use.DrawTick();
         using var list = Im.Child.Begin("ontolist"u8, new Vector2(360f * Im.Style.GlobalScale, 260f * Im.Style.GlobalScale), true);
         if (!list)
             return;
 
         var items = _live.ItemsFor(_ontoSlot);
+        var free = _use.OnlyFree;
         if (items.Count == 0)
             NeuroStyle.Note("No items found for this slot.");
         var search = _ontoSearch.Trim();
-        var found = items.Where(i => search.Length == 0 || i.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || i.Id.Contains(search, StringComparison.OrdinalIgnoreCase)).ToList();
+        var found = items.Where(i => search.Length == 0 || i.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || i.Id.Contains(search, StringComparison.OrdinalIgnoreCase)).Where(i => !free || i.Id == current || _use.By(i.Id, _ontoSlot).Count == 0).ToList();
+        if (free && !_use.Known)
+            NeuroStyle.TipNote("Looking which items are free...");
         if (found.Count > 300)
             NeuroStyle.TipNote("There are more: type a part of the name to find it.");
         foreach (var (name, id) in found.Take(300))
@@ -885,6 +890,7 @@ public sealed partial class ClothesView
             if (failed.Length > 0 || files.Count == 0)
             {
                 _stitchMessage = failed.Length > 0 ? $"Not stitched, nothing was made. {failed}" : "Nothing to stitch: " + string.Join("; ", problems.Distinct());
+                Problems.Remember(_stitchMessage);
                 return;
             }
 
@@ -912,10 +918,11 @@ public sealed partial class ClothesView
         catch (InvalidOperationException ex)
         {
             _stitchMessage = $"Not stitched, nothing was made: {ex.Message}.";
+            Problems.Remember(_stitchMessage);
         }
         catch (Exception ex)
         {
-            _logger.Error($"NeuroStitch failed: {ex}");
+            _logger.Problem($"NeuroStitch failed: {ex}");
             _stitchMessage = $"Stitching did not work: {ex.Message}";
         }
     }

@@ -88,7 +88,7 @@ public sealed class PluginConfiguration
         catch (Exception ex)
         {
             WasDamaged = true;
-            logger.Error($"Could not load the settings: {ex}");
+            logger.Problem($"Could not load the settings: {ex}");
             // The next save writes over it.
             File.Copy(_file, _file + ".damaged", true);
         }
@@ -116,7 +116,7 @@ public sealed class PluginConfiguration
         }
         catch (Exception ex)
         {
-            logger.Error($"Could not save {Path.GetFileName(file)}: {ex}");
+            logger.Problem($"Could not save {Path.GetFileName(file)}: {ex}");
             return false;
         }
     }

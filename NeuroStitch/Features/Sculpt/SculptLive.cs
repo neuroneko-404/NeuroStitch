@@ -195,7 +195,7 @@ public sealed class SculptLive : IDisposable
         var answer = new TrySetModSettings(_pi).Invoke(Collection(sources), item.Mod, group, options, item.Name);
         if (answer is not (PenumbraApiEc.Success or PenumbraApiEc.NothingChanged))
         {
-            _logger.Error($"Penumbra did not change {group} of {item.Mod}: {answer}");
+            _logger.Problem($"Penumbra did not change {group} of {item.Mod}: {answer}");
             return $"Penumbra did not change it ({answer}).";
         }
 
@@ -235,7 +235,7 @@ public sealed class SculptLive : IDisposable
         var added = new AddMod(_pi).Invoke(folder);
         if (added != PenumbraApiEc.Success)
         {
-            _logger.Error($"Penumbra did not add {folder}: {added}");
+            _logger.Problem($"Penumbra did not add {folder}: {added}");
             return $"The mod was written, but Penumbra did not add it ({added}). Press Rediscover in Penumbra to find it.";
         }
 
@@ -253,7 +253,7 @@ public sealed class SculptLive : IDisposable
             new TrySetModPriority(_pi).Invoke(collection, folder, priority);
         if (enabled is not (PenumbraApiEc.Success or PenumbraApiEc.NothingChanged))
         {
-            _logger.Error($"Penumbra did not turn {folder} on: {enabled}");
+            _logger.Problem($"Penumbra did not turn {folder} on: {enabled}");
             return $"The mod is in Penumbra, but it could not be turned on ({enabled}). Turn it on in Penumbra.";
         }
 
@@ -267,7 +267,7 @@ public sealed class SculptLive : IDisposable
         var answer = new TrySetMod(_pi).Invoke(Collection(sources), item.Mod, enabled, item.Name);
         if (answer is not (PenumbraApiEc.Success or PenumbraApiEc.NothingChanged))
         {
-            _logger.Error($"Penumbra did not turn {item.Mod} {(enabled ? "on" : "off")}: {answer}");
+            _logger.Problem($"Penumbra did not turn {item.Mod} {(enabled ? "on" : "off")}: {answer}");
             return $"Penumbra did not do it ({answer}).";
         }
 
@@ -280,6 +280,63 @@ public sealed class SculptLive : IDisposable
 
     private string Backups
         => Path.Combine(_pi.GetPluginConfigDirectory(), "mod_backups");
+
+    private sealed class Remembered(string mod, string place, string backups, Logger logger) : IDisposable
+    {
+        public void Dispose()
+        {
+            try
+            {
+                ModHistory.Close(mod, place, backups);
+            }
+            catch (Exception ex)
+            {
+                // The save itself is fine, it only can not be taken back.
+                logger.Warning($"Could not finish the undo copy: {ex.Message}");
+            }
+        }
+    }
+
+    /// <summary>Copies the lists of a mod before a save, so the save can be taken back. Finished once the save is done.</summary>
+    private Remembered Remember(Sources sources, SculptItem item, string what)
+    {
+        var mod = Path.Combine(sources.ModFolder, item.Mod);
+        return new Remembered(mod, ModHistory.Open(mod, item.Name, what, FindFits(sources, item).On, TickedSwitches(sources, item), Backups), Backups, _logger);
+    }
+
+    /// <summary>The saves that can be taken back, the newest first.</summary>
+    public List<ModHistory.Entry> Saves()
+        => ModHistory.All(Backups);
+
+    /// <summary>Whether a mod is still the way a save left it. If not, taking that save back also takes back what came after it.</summary>
+    public static bool IsNewest(Sources sources, ModHistory.Entry entry)
+        => Path.Combine(sources.ModFolder, entry.Mod) is var mod && Directory.Exists(mod) && ModHistory.StateOf(mod) == entry.After;
+
+    /// <summary>Puts a mod back to how it was before a save. That can be taken back too.</summary>
+    /// <returns>Whether it worked, and what to tell the user.</returns>
+    public (bool Done, string Message) UndoSave(Sources sources, ModHistory.Entry entry)
+    {
+        var item = new SculptItem { Mod = entry.Mod, Name = entry.Name };
+        var mod = Path.Combine(sources.ModFolder, entry.Mod);
+        if (!Directory.Exists(mod))
+            return (false, "This mod is not in Penumbra anymore.");
+
+        using var undo = Remember(sources, item, $"Undo of: {entry.What}");
+        if (ModHistory.Undo(mod, entry, Backups) is { } problem)
+            return (false, problem);
+
+        var answer = Reload(item);
+        if (answer != PenumbraApiEc.Success)
+            return (true, $"\"{entry.Name}\" is back to how it was, but Penumbra could not reload it ({answer}). Press Reload Mod there.");
+
+        TickSwitches(sources, item, entry.Ticked);
+        var fits = FindFits(sources, item);
+        if (fits.Options.Count > 0)
+            TurnOn(sources, item, fits.Options.Contains(entry.On) ? entry.On : ModOptionWriter.Off);
+        else
+            Redraw();
+        return (true, $"\"{entry.Name}\" is back to how it was before: {entry.What}.");
+    }
 
     /// <summary>The name an option gets in a mod.</summary>
     public static string OptionName(ClothesPreset clothes)
@@ -335,6 +392,7 @@ public sealed class SculptLive : IDisposable
     public (bool Done, string Message) RenameFit(Sources sources, SculptItem item, string option, string name)
     {
         var on = FindFits(sources, item).On;
+        using var undo = Remember(sources, item, $"Renamed \"{option}\" to \"{name.Trim()}\"");
         if (ModOptionWriter.RenameFit(Path.Combine(sources.ModFolder, item.Mod), option, name, Backups) is { } problem)
             return (false, problem);
 
@@ -352,6 +410,7 @@ public sealed class SculptLive : IDisposable
     {
         var mod = Path.Combine(sources.ModFolder, item.Mod);
         var ticked = TickedSwitches(sources, item);
+        using var undo = Remember(sources, item, name == null ? "Deleted a toggle" : $"Renamed a toggle to \"{name.Trim()}\"");
         if (name == null)
             ModOptionWriter.AddSwitches(mod, [], new HashSet<string> { attribute }, Backups);
         else if (ModOptionWriter.RenameSwitch(mod, attribute, name, Backups) is { } problem)
@@ -374,6 +433,7 @@ public sealed class SculptLive : IDisposable
     public string AddToMod(Sources sources, ClothesPreset clothes, Dictionary<string, byte[]> models, IReadOnlyList<PartSwitch> switches, IReadOnlySet<string> dropped, IReadOnlySet<string> hidden)
     {
         var (item, option) = (clothes.Item, OptionName(clothes));
+        using var undo = Remember(sources, item, $"Saved \"{option}\"");
         ModOptionWriter.Add(Path.Combine(sources.ModFolder, item.Mod), option, models, Backups);
         var ticked = TickedSwitches(sources, item);
         ticked.UnionWith(hidden);
@@ -394,6 +454,7 @@ public sealed class SculptLive : IDisposable
         var mod = Path.Combine(sources.ModFolder, item.Mod);
         var ticked = TickedSwitches(sources, item);
         ticked.UnionWith(hidden);
+        using var undo = Remember(sources, item, "Saved toggles");
         var left = ModOptionWriter.AddSwitches(mod, switches, dropped, Backups);
         ModOptionWriter.Listen(mod, Backups);
         var answer = Reload(item);
@@ -459,7 +520,7 @@ public sealed class SculptLive : IDisposable
         var answer = new TrySetModSetting(_pi).Invoke(Collection(sources), item.Mod, ModOptionWriter.GroupName, option, item.Name);
         if (answer is not (PenumbraApiEc.Success or PenumbraApiEc.NothingChanged))
         {
-            _logger.Error($"Penumbra did not switch {ModOptionWriter.GroupName} of {item.Mod} to {option}: {answer}");
+            _logger.Problem($"Penumbra did not switch {ModOptionWriter.GroupName} of {item.Mod} to {option}: {answer}");
             return $"Penumbra did not switch it ({answer}). Choose \"{option}\" under \"{ModOptionWriter.GroupName}\" there.";
         }
 
@@ -482,6 +543,7 @@ public sealed class SculptLive : IDisposable
     public string RemoveSwitches(Sources sources, SculptItem item, IReadOnlySet<string> keep)
     {
         var ticked = TickedSwitches(sources, item);
+        using var undo = Remember(sources, item, "Deleted the toggles");
         if (!ModOptionWriter.RemoveSwitches(Path.Combine(sources.ModFolder, item.Mod), Backups, keep))
             return "There were no show and hide ticks in this mod.";
         ModOptionWriter.Listen(Path.Combine(sources.ModFolder, item.Mod), Backups);
@@ -499,6 +561,7 @@ public sealed class SculptLive : IDisposable
     {
         var on = FindFits(sources, item).On;
         var ticked = TickedSwitches(sources, item);
+        using var undo = Remember(sources, item, $"Deleted \"{option}\"");
         var removed = ModOptionWriter.Remove(Path.Combine(sources.ModFolder, item.Mod), option, Backups);
         ModOptionWriter.Listen(Path.Combine(sources.ModFolder, item.Mod), Backups);
         if (!removed)
@@ -735,7 +798,7 @@ public sealed class SculptLive : IDisposable
             catch (Exception ex)
             {
                 if (_tries == 0)
-                    _logger.Error($"Could not find the models to sculpt: {ex}");
+                    _logger.Problem($"Could not find the models to sculpt: {ex}");
                 TryLater("Could not ask Penumbra for your models. Is it loaded?");
                 return;
             }
@@ -767,7 +830,7 @@ public sealed class SculptLive : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    _logger.Error($"Writing the sculpted models failed: {ex}");
+                    _logger.Problem($"Writing the sculpted models failed: {ex}");
                     _framework.RunOnFrameworkThread(() => Finish("Could not write the sculpted models, see the log."));
                 }
             });
@@ -884,7 +947,7 @@ public sealed class SculptLive : IDisposable
             catch (Exception ex)
             {
                 problems.Add($"{name}: {ex.GetType().Name}");
-                _logger.Error($"Sculpting {gamePath} failed: {ex}");
+                _logger.Problem($"Sculpting {gamePath} failed: {ex}");
             }
         }
 
@@ -1046,7 +1109,7 @@ public sealed class SculptLive : IDisposable
         }
         catch (Exception ex)
         {
-            _logger.Error($"Putting the sculpt on failed: {ex}");
+            _logger.Problem($"Putting the sculpt on failed: {ex}");
             Finish("Could not put the sculpt on. Is Penumbra loaded?");
         }
     }

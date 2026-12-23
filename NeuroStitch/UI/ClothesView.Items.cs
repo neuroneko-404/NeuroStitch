@@ -90,7 +90,7 @@ public sealed partial class ClothesView
         }
         catch (Exception ex)
         {
-            _logger.Error($"Listing the mods failed: {ex}");
+            _logger.Problem($"Listing the mods failed: {ex}");
             return false;
         }
 
@@ -109,7 +109,7 @@ public sealed partial class ClothesView
             }
             catch (Exception ex)
             {
-                _logger.Error($"Looking for saved fits failed: {ex}");
+                _logger.Problem($"Looking for saved fits failed: {ex}");
             }
             finally
             {
@@ -135,7 +135,7 @@ public sealed partial class ClothesView
         }
         catch (Exception ex)
         {
-            _logger.Error($"Deleting the fit {fit} from {folder} failed: {ex}");
+            _logger.Problem($"Deleting the fit {fit} from {folder} failed: {ex}");
             return "That did not work, see the log.";
         }
         finally
@@ -182,7 +182,7 @@ public sealed partial class ClothesView
         {
             _choosing = false;
             _itemMessage = "Could not ask Penumbra for your mods. Is it loaded?";
-            _logger.Error($"Listing the mods failed: {ex}");
+            _logger.Problem($"Listing the mods failed: {ex}");
         }
     }
 
@@ -258,7 +258,7 @@ public sealed partial class ClothesView
         }
         catch (Exception ex)
         {
-            _logger.Error($"Reading what is saved in {preset.Item.Mod} failed: {ex}");
+            _logger.Problem($"Reading what is saved in {preset.Item.Mod} failed: {ex}");
         }
 
         _clothes.Save(preset);
@@ -326,7 +326,7 @@ public sealed partial class ClothesView
         }
         catch (Exception ex)
         {
-            _logger.Error($"Asking Penumbra for the options of a mod failed: {ex}");
+            _logger.Problem($"Asking Penumbra for the options of a mod failed: {ex}");
             return null;
         }
     }
@@ -589,7 +589,7 @@ public sealed partial class ClothesView
         }
         catch (Exception ex)
         {
-            _logger.Error($"Looking for the parts of {piece.Key} failed: {ex}");
+            _logger.Problem($"Looking for the parts of {piece.Key} failed: {ex}");
         }
 
         // Picks from before parts had a code of their own.
@@ -667,7 +667,7 @@ public sealed partial class ClothesView
             catch (Exception ex)
             {
                 _itemMessage = "The options of this mod can not be read, see the log.";
-                _logger.Error($"Reading the toggles of {item.Mod} failed: {ex}");
+                _logger.Problem($"Reading the toggles of {item.Mod} failed: {ex}");
                 return;
             }
 
@@ -878,7 +878,7 @@ public sealed partial class ClothesView
         catch (Exception ex)
         {
             _itemMessage = "Penumbra did not answer, see the log.";
-            _logger.Error($"Changing the options of {item.Mod} in Penumbra failed: {ex}");
+            _logger.Problem($"Changing the options of {item.Mod} in Penumbra failed: {ex}");
         }
 
         _penumbraSettings.Remove(item.Mod);
@@ -930,6 +930,17 @@ public sealed partial class ClothesView
             NeuroStyle.Note($"Save in the mod updates \"{SculptLive.OptionName(preset)}\".");
     }
 
+    /// <summary>A save in a mod was taken back on another page, so what is known of that mod is old.</summary>
+    public void ModChanged(string mod)
+    {
+        _modFits.Remove(mod);
+        _mods.Remove(mod);
+        _modSwitches.Remove(mod);
+        if (OpenClothes.Any(c => c.Item.Mod == mod))
+            LoadItems(true);
+        FindModsWithFits();
+    }
+
     private void ChangeMod(SculptItem item, Func<string> change)
     {
         try
@@ -939,7 +950,7 @@ public sealed partial class ClothesView
         catch (Exception ex)
         {
             _itemMessage = "That did not work, see the log.";
-            _logger.Error($"Changing the fits in {item.Mod} failed: {ex}");
+            _logger.Problem($"Changing the fits in {item.Mod} failed: {ex}");
         }
 
         _modFits.Remove(item.Mod);
@@ -1115,7 +1126,7 @@ public sealed partial class ClothesView
         catch (Exception ex)
         {
             _itemMessage = "Saving the clothes failed, see the log.";
-            _logger.Error($"Packing the shape of {piece.Key} failed: {ex}");
+            _logger.Problem($"Packing the shape of {piece.Key} failed: {ex}");
             return;
         }
 
@@ -1206,7 +1217,7 @@ public sealed partial class ClothesView
         catch (Exception ex)
         {
             _itemMessage = "Saving into the mod failed, see the log. If the option is in the mod already, press Reload Mod in Penumbra.";
-            _logger.Error($"Adding an option to {preset.Item.Mod} failed: {ex}");
+            _logger.Problem($"Adding an option to {preset.Item.Mod} failed: {ex}");
             return false;
         }
     }
@@ -1241,7 +1252,7 @@ public sealed partial class ClothesView
                 catch (Exception ex)
                 {
                     _itemMessage = "Could not open Penumbra. Is it loaded?";
-                    _logger.Error($"Opening a mod in Penumbra failed: {ex}");
+                    _logger.Problem($"Opening a mod in Penumbra failed: {ex}");
                 }
             }
 
@@ -1402,14 +1413,14 @@ public sealed partial class ClothesView
                     catch (Exception ex)
                     {
                         problems.Add($"{item.Name} could not be loaded");
-                        _logger.Error($"Loading the mod {item.Mod} in the sculpt view failed: {ex}");
+                        _logger.Problem($"Loading the mod {item.Mod} in the sculpt view failed: {ex}");
                     }
                 }
             }
             catch (Exception ex)
             {
                 problems.Add("loading failed, see the log");
-                _logger.Error($"Loading clothes in the sculpt view failed: {ex}");
+                _logger.Problem($"Loading clothes in the sculpt view failed: {ex}");
             }
 
             _loadedItems = new LoadedItems(run, pieces, mods, problems.Count == 0 ? message : $"Note: {string.Join(", ", problems.Take(3))}.");

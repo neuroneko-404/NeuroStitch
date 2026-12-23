@@ -1,0 +1,355 @@
+using System.Threading.Tasks;
+using Dalamud.Interface.Utility;
+using NeuroStitch.Features;
+using NeuroStitch.Features.Merge;
+using NeuroStitch.Features.Sculpt;
+using Penumbra.GameData.Files;
+
+namespace NeuroStitch.UI;
+
+/// <summary>The page where a copy of a whole mod is put on another item of the game, or made to work for more races.</summary>
+public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Logger logger)
+{
+    private const int MaxFound = 200;
+
+    private sealed record Result(string Folder, string Name, string Problem, List<string> Notes);
+
+    private List<(string Folder, string Name)> _list = [];
+    private bool _choosing;
+    private string _search = string.Empty;
+    private (string Folder, string Name)? _mod;
+    private List<ModMover.Piece> _pieces = [];
+    private readonly Dictionary<string, (string Id, string Name)> _moves = [];
+    private readonly HashSet<ushort> _races = [];
+    private string _open = string.Empty;
+    private string _itemSearch = string.Empty;
+    private string _name = string.Empty;
+    private Task<Result>? _making;
+    private string _message = string.Empty;
+    private bool _wrong;
+    private bool _canTurnOff;
+
+    private static Vector2 Wide
+        => new(MathF.Max(Im.ContentRegion.Available.X, 1f), NeuroStyle.TallButton);
+
+    public void Draw()
+    {
+        TakeResult();
+        NeuroStyle.Note("Makes a copy of a mod, with all its sizes and options, on another item or for more races. Your old mod stays as it is.");
+        using var page = Im.Child.Begin("changepage"u8, new Vector2(0, 0), false);
+        if (!page)
+            return;
+
+        using (Im.Disabled(_making != null))
+        {
+            DrawMod();
+            if (_mod != null && _pieces.Count > 0)
+            {
+                DrawItems();
+                DrawRaces();
+                DrawMake();
+            }
+        }
+
+        DrawMessage();
+    }
+
+    private void DrawMod()
+    {
+        NeuroStyle.Section("1. The mod", string.Empty, NeuroStyle.Choice);
+        if (NeuroStyle.Button(_mod?.Name ?? "Choose a mod", "changemod", _mod == null ? NeuroStyle.Choice : NeuroStyle.Selected, Wide))
+        {
+            (_choosing, _search) = (!_choosing, string.Empty);
+            if (_choosing)
+                ListMods();
+        }
+
+        if (!_choosing)
+            return;
+
+        Im.Item.SetNextWidthFull();
+        Im.Input.Text("##searchchange"u8, ref _search, "Search your mods..."u8, maxLength: 64);
+        using var list = Im.Child.Begin("changelist"u8, new Vector2(0, 300f * ImGuiHelpers.GlobalScale), true);
+        if (!list)
+            return;
+
+        var found = _list.Where(m => m.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)).Take(MaxFound + 1).ToList();
+        foreach (var mod in found.Take(MaxFound))
+        {
+            using var id = Im.Id.Push(mod.Folder);
+            if (Im.Selectable($"{mod.Name}", false))
+                SetMod(mod);
+        }
+
+        if (found.Count == 0)
+            NeuroStyle.Note("No mod with this name.");
+        else if (found.Count > MaxFound)
+            NeuroStyle.Note("Type to find more.");
+    }
+
+    private void ListMods()
+    {
+        try
+        {
+            _list = live.Mods().Select(m => (m.Key, m.Value)).OrderBy(m => m.Value, StringComparer.OrdinalIgnoreCase).ToList();
+            use.Look();
+        }
+        catch (Exception ex)
+        {
+            _choosing = false;
+            (_message, _wrong) = ("Could not ask Penumbra for your mods. Is it loaded?", true);
+            logger.Problem($"Listing the mods failed: {ex}");
+        }
+    }
+
+    private void SetMod((string Folder, string Name) mod)
+    {
+        (_choosing, _mod, _pieces, _open, _name, _message, _canTurnOff) = (false, mod, [], string.Empty, string.Empty, string.Empty, false);
+        _moves.Clear();
+        _races.Clear();
+        try
+        {
+            _pieces = ModMover.PiecesOf(Path.Combine(live.ModRoot, mod.Folder));
+            if (_pieces.Count == 0)
+                (_message, _wrong) = ("This mod has no models of clothes or jewelry, so there is nothing to move. Mods that only change colors, hair, tails or bodies do not work here.", true);
+        }
+        catch (Exception ex)
+        {
+            (_message, _wrong) = ("This mod could not be read.", true);
+            logger.Problem($"Reading {mod.Folder} to change it failed: {ex}");
+        }
+    }
+
+    private static string SlotOf(ModMover.Piece piece)
+        => ModModels.IsGlasses(piece.Key) ? "gls" : piece.Slot;
+
+    private string ItemName(string slot, string id)
+        => game.ItemsFor(slot).FirstOrDefault(i => i.Id == id).Name is { Length: > 0 } name ? name.Split(", ") is var names && names.Length > 1 ? $"{names[0]} +{names.Length - 1} more" : name : id;
+
+    private void DrawItems()
+    {
+        NeuroStyle.Section("2. Which item", "Click a piece to put it on another item. Skip this if you only want more races.", NeuroStyle.Choice);
+        foreach (var piece in _pieces)
+        {
+            using var id = Im.Id.Push(piece.Key);
+            var slot = SlotOf(piece);
+            var moved = _moves.TryGetValue(piece.Key, out var to);
+            if (NeuroStyle.Button($"{ModModels.SlotName(piece.Key)}: {(moved ? to.Name : $"stays on {ItemName(slot, piece.Id)}")}", "piece", moved ? NeuroStyle.Selected : NeuroStyle.Choice, Wide with { Y = 0 }))
+                (_open, _itemSearch) = (_open == piece.Key ? string.Empty : piece.Key, string.Empty);
+            if (_open == piece.Key)
+                DrawPicker(piece, slot);
+        }
+    }
+
+    private void DrawPicker(ModMover.Piece piece, string slot)
+    {
+        Im.Item.SetNextWidthFull();
+        Im.Input.Text("##itemsearch"u8, ref _itemSearch, "Search items of the game..."u8, maxLength: 64);
+        use.DrawTick();
+        if (use.OnlyFree && !use.Known)
+        {
+            NeuroStyle.Note("Looking which items are free...");
+            return;
+        }
+
+        using var list = Im.Child.Begin("itemlist"u8, new Vector2(0, 260f * ImGuiHelpers.GlobalScale), true);
+        if (!list)
+            return;
+
+        if (Im.Selectable($"Stays on its own item ({piece.Id})", !_moves.ContainsKey(piece.Key)))
+            Move(piece, null);
+        var search = _itemSearch.Trim();
+        var found = game.ItemsFor(slot).Where(i => i.Id != piece.Id && (search.Length == 0 || i.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || i.Id.Contains(search, StringComparison.OrdinalIgnoreCase)))
+            .Where(i => !use.OnlyFree || use.By(i.Id, slot).Count == 0).Take(MaxFound + 1).ToList();
+        foreach (var (name, id) in found.Take(MaxFound))
+        {
+            using var item = Im.Id.Push(id);
+            var names = name.Split(", ");
+            var first = search.Length == 0 ? names[0] : names.FirstOrDefault(n => n.Contains(search, StringComparison.OrdinalIgnoreCase)) ?? names[0];
+            var by = use.By(id, slot);
+            if (Im.Selectable($"{first}{(names.Length > 1 ? $" +{names.Length - 1} more" : string.Empty)} ({id}){(by.Count > 0 ? "  - in use" : string.Empty)}", _moves.GetValueOrDefault(piece.Key).Id == id))
+                Move(piece, (id, first));
+            var tip = (names.Length > 1 ? $"These items look the same, so the piece shows on all of them:\n{string.Join("\n", names.Take(15))}{(names.Length > 15 ? $"\nand {names.Length - 15} more" : string.Empty)}\n" : string.Empty)
+                + (by.Count > 0 ? $"Changed already by:\n{string.Join("\n", by.Take(8))}{(by.Count > 8 ? $"\nand {by.Count - 8} more" : string.Empty)}" : string.Empty);
+            if (tip.Length > 0)
+                CtrlHelper.AddHoverText(tip.Trim());
+        }
+
+        if (found.Count == 0)
+            NeuroStyle.Note(use.OnlyFree ? "No free item with this name. Take the tick away to see all items." : "No item with this name.");
+        else if (found.Count > MaxFound)
+            NeuroStyle.Note("Type to find more.");
+    }
+
+    private void Move(ModMover.Piece piece, (string Id, string Name)? to)
+    {
+        // A ring is one item with a model for each hand, so both go along.
+        var together = piece.Slot is "rir" or "ril" ? _pieces.Where(p => p.Id == piece.Id && p.Slot is "rir" or "ril") : [piece];
+        foreach (var one in together)
+        {
+            if (to is { } item)
+                _moves[one.Key] = item;
+            else
+                _moves.Remove(one.Key);
+        }
+
+        _open = string.Empty;
+        _message = string.Empty;
+    }
+
+    private void DrawRaces()
+    {
+        NeuroStyle.Section("3. Which races", "Tick the ones it has to work for too. Skip this if it is fine already.", NeuroStyle.Choice);
+        var half = ModMover.AllRaces.Length / 2;
+        var column = MathF.Max(1f, Im.ContentRegion.Available.X * 0.5f);
+        for (var i = 0; i < half; i++)
+        {
+            DrawRace(ModMover.AllRaces[i]);
+            Im.Line.Same(column);
+            DrawRace(ModMover.AllRaces[i + half]);
+        }
+
+        NeuroStyle.Note("This changes the clothes to the height and build of a race. It does not fit them to another body mod.");
+    }
+
+    private void DrawRace((ushort Race, string Name) race)
+    {
+        var already = _pieces.All(p => ModMover.Fits(p, race.Race));
+        var on = already || _races.Contains(race.Race);
+        using (Im.Disabled(already))
+        {
+            if (CtrlHelper.Checkbox($"{race.Name}{(already ? " (works already)" : string.Empty)}###race{race.Race}", ref on) && !already)
+            {
+                if (on)
+                    _races.Add(race.Race);
+                else
+                    _races.Remove(race.Race);
+                _message = string.Empty;
+            }
+        }
+    }
+
+    private string AutoName
+        => $"{_mod?.Name} ({string.Join(", ", _moves.Values.Select(m => m.Name).Distinct().Take(1).Concat(_races.Count switch { 0 => [], 1 => [ModMover.AllRaces.First(r => _races.Contains(r.Race)).Name.Split(',')[0]], _ => ["more races"] }))})";
+
+    private void DrawMake()
+    {
+        NeuroStyle.Section("4. Make it", string.Empty, NeuroStyle.Choice);
+        var ready = _moves.Count > 0 || _races.Count > 0;
+        if (ready)
+        {
+            var name = _name.Length > 0 ? _name : AutoName;
+            Im.Item.SetNextWidthFull();
+            if (Im.Input.Text("##changename"u8, ref name, "Name of the new mod"u8, maxLength: 96))
+                _name = name.Trim().Length > 0 ? name : string.Empty;
+            CtrlHelper.AddHoverText("The name of the new mod in Penumbra.");
+        }
+
+        using (Im.Disabled(!ready))
+        {
+            if (NeuroStyle.Button(_making != null ? "Making it..." : ready ? "Make the new mod" : "Pick an item or a race first", "makechange", NeuroStyle.Selected, Wide))
+                Make((_name.Length > 0 ? _name : AutoName).Trim());
+        }
+        CtrlHelper.AddHoverText("Makes a new mod and puts it in Penumbra, with the options you have chosen now.\nYour old mod is not changed.");
+    }
+
+    private void Make(string name)
+    {
+        if (_mod is not { } mod)
+            return;
+
+        try
+        {
+            if (game.FindSources(out var problem) is not { } sources)
+            {
+                (_message, _wrong) = (problem, true);
+                return;
+            }
+
+            var root = live.ModRoot;
+            var source = live.SourceOf(root, mod.Folder, mod.Name);
+            var wish = new ModMover.Wish(_moves.ToDictionary(m => m.Key, m => m.Value.Id), _races.ToList());
+            (_message, _canTurnOff) = (string.Empty, false);
+            _making = Task.Run(() =>
+            {
+                try
+                {
+                    PbdFile? shapes = null;
+                    if (wish.Races.Count > 0 && game.ReadFile(sources.Deformer, ModelMeshLoader.RacialDeformerPath) is { Length: > 0 } deformer)
+                        shapes = new PbdFile(deformer);
+                    var plan = ModMover.Make(source, name, wish, new ModMover.Game(path => game.InGame(path) ? game.ReadFile(path, path) : null, game.InGame, shapes, sources.BoneParents));
+                    var folder = StitchWriter.FreeFolder(root, name);
+                    ModMover.Write(root, folder, plan);
+                    return new Result(folder, name, string.Empty, plan.Notes);
+                }
+                catch (Exception ex)
+                {
+                    logger.Problem($"Changing the item or race of {mod.Name} failed: {ex}");
+                    return new Result(string.Empty, name, ex is IOException ? $"Nothing was made. {ex.Message}" : "Nothing was made. The mod could not be read.", []);
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            (_message, _wrong) = ("Could not ask Penumbra about this mod. Is it loaded?", true);
+            logger.Problem($"Asking about {mod.Name} failed: {ex}");
+        }
+    }
+
+    private void TakeResult()
+    {
+        if (_making is not { IsCompleted: true } making)
+            return;
+
+        _making = null;
+        var result = making.Result;
+        if (result.Problem.Length > 0 || _mod is not { } mod)
+        {
+            (_message, _wrong) = (result.Problem, true);
+            return;
+        }
+
+        try
+        {
+            var (on, problem) = live.Add(result.Folder, [mod.Folder]);
+            _wrong = problem.Length > 0;
+            var wear = _moves.Count > 0 ? $"\nWear {string.Join(" and ", _moves.Values.Select(m => m.Name).Distinct())} to see it." : string.Empty;
+            _message = (_wrong ? problem : on ? $"Done! \"{result.Name}\" is in Penumbra and turned on.{wear}" : $"Done! \"{result.Name}\" is in Penumbra. It is off, as the old mod is off too. Turn it on there.{wear}")
+                + (result.Notes.Count > 0 ? "\n\nGood to know:\n" + string.Join("\n", result.Notes) : string.Empty);
+            // On the same item only one of the two is needed.
+            _canTurnOff = on && _pieces.All(p => !_moves.ContainsKey(p.Key));
+            use.Look();
+        }
+        catch (Exception ex)
+        {
+            (_message, _wrong) = ("The mod was written, but Penumbra did not answer. Press Rediscover in Penumbra to find it.", true);
+            logger.Problem($"Giving {result.Folder} to Penumbra failed: {ex}");
+        }
+    }
+
+    private void DrawMessage()
+    {
+        if (_message.Length == 0)
+            return;
+
+        Im.Line.Spacing();
+        if (_wrong)
+            NeuroStyle.Problem(_message);
+        else
+            Im.TextWrapped(_message);
+        if (!_canTurnOff || _mod is not { } mod || !NeuroStyle.Button("Turn the old mod off", "changeoff", NeuroStyle.View, Wide))
+            return;
+
+        _canTurnOff = false;
+        try
+        {
+            _wrong = live.TurnOff([mod.Folder]).Count > 0;
+            _message = _wrong ? "Penumbra did not turn it off. Do it there." : "The old mod is off. The new one does everything it did.";
+        }
+        catch (Exception ex)
+        {
+            (_message, _wrong) = ("Penumbra did not answer. Turn the old mod off there.", true);
+            logger.Problem($"Turning {mod.Folder} off failed: {ex}");
+        }
+    }
+}

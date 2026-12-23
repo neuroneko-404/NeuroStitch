@@ -115,7 +115,7 @@ public static partial class StitchWriter
         => Path.IsPathRooted(file) || !file.Replace('\\', '/').Equals(gamePath.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The name the game asks for: older materials have a mark that puts two dashes in front of the name of the file.</summary>
-    private static string TexturePath(MtrlFile.Texture texture)
+    public static string TexturePath(MtrlFile.Texture texture)
         => texture.DX11 && texture.Path.Contains('/') ? texture.Path.Insert(texture.Path.LastIndexOf('/') + 1, "--") : texture.Path;
 
     /// <summary>
@@ -466,7 +466,7 @@ public static partial class StitchWriter
     private static partial System.Text.RegularExpressions.Regex HairRaceRegex();
 
     /// <summary>What the game knows about every color of an item: six bytes for each, from its .imc file.</summary>
-    private static List<(int Variant, byte[] Entry)> Entries(string gamePath, Func<string, string, byte[]?> read)
+    public static List<(int Variant, byte[] Entry)> Entries(string gamePath, Func<string, string, byte[]?> read)
     {
         var found = new List<(int, byte[])>();
         if (ModModels.TargetOf(ModModels.KeyOf(gamePath)) is not { } item || IdOf(gamePath) is not { } id)
