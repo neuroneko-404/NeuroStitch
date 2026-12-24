@@ -149,6 +149,9 @@ public static class ViewerTPose
     {
         foreach (var (sideName, side) in (ReadOnlySpan<(string, float)>)[("l", 1f), ("r", -1f)])
         {
+            // A foot stays as flat as it was, or the body would stand on its toes.
+            var foot = byName.GetValueOrDefault("j_asi_d_" + sideName, -1);
+            var flat = foot >= 0 ? rotations[foot] : Quaternion.Identity;
             foreach (var (boneName, endName) in Limbs)
             {
                 if (!byName.TryGetValue(boneName + sideName, out var bone) || !byName.TryGetValue(endName + sideName, out var end))
@@ -168,18 +171,27 @@ public static class ViewerTPose
                     continue;
 
                 var turn = Quaternion.CreateFromAxisAngle(Vector3.Normalize(axis), MathF.Acos(Math.Clamp(Vector3.Dot(now, wanted), -1f, 1f)));
-                Array.Clear(below);
-                below[bone] = true;
-                rotations[bone] = Quaternion.Concatenate(rotations[bone], turn);
-                for (var i = bone + 1; i < below.Length; i++)
-                {
-                    if (source[i] != i || parents[i] < 0 || !below[parents[i]])
-                        continue;
+                Turn(bone, turn);
+            }
 
-                    below[i] = true;
-                    positions[i] = pivot + Vector3.Transform(positions[i] - pivot, turn);
-                    rotations[i] = Quaternion.Concatenate(rotations[i], turn);
-                }
+            if (foot >= 0)
+                Turn(foot, Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Inverse(rotations[foot]), flat)));
+        }
+
+        void Turn(int bone, Quaternion turn)
+        {
+            var pivot = positions[bone];
+            Array.Clear(below);
+            below[bone] = true;
+            rotations[bone] = Quaternion.Concatenate(rotations[bone], turn);
+            for (var i = bone + 1; i < below.Length; i++)
+            {
+                if (source[i] != i || parents[i] < 0 || !below[parents[i]])
+                    continue;
+
+                below[i] = true;
+                positions[i] = pivot + Vector3.Transform(positions[i] - pivot, turn);
+                rotations[i] = Quaternion.Concatenate(rotations[i], turn);
             }
         }
     }

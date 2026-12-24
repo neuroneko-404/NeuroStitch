@@ -7,18 +7,33 @@ namespace NeuroStitch.UI;
 public sealed class SculptGuide
 {
     private IReadOnlyList<ViewerModelPart>? _of;
-    private SolePoints _soles = new([]);
+    private SolePoints _soles = new(Array.Empty<ViewerModelPart>());
     private float? _crown;
     private float _headDepth;
     private StillPose? _frameOf;
     private VitruvianFrame? _frame;
 
+    private int _wornKey;
+
+    /// <summary>The clothes that are shown on the body. It stands on their soles.</summary>
+    public Func<IEnumerable<SculptPiece>> Worn { get; set; } = () => [];
+
     private void Read(SculptMesh mesh)
     {
-        if (_of == mesh.Models)
+        var worn = Worn().ToList();
+        var hash = new HashCode();
+        foreach (var piece in worn)
+        {
+            hash.Add(piece);
+            hash.Add(piece.Revision);
+        }
+
+        var key = hash.ToHashCode();
+        if (_of == mesh.Models && key == _wornKey)
             return;
 
-        (_of, _soles, _frameOf) = (mesh.Models, new SolePoints(mesh.Models), null);
+        var parts = mesh.Models.Select(m => (m, m.Indices, m.Positions)).Concat(worn.Select(p => (p.Part, p.Shown, p.Places)));
+        (_of, _wornKey, _soles, _frameOf) = (mesh.Models, key, new SolePoints(parts), null);
         _crown = null;
         foreach (var place in mesh.Models.Where(m => m.Group == "Face").SelectMany(m => m.Positions))
         {

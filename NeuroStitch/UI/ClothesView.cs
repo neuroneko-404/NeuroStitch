@@ -826,7 +826,7 @@ public sealed partial class ClothesView : IDisposable
             Im.Window.DrawList.Image(image.Id, min, min + new Vector2(_canvas.Rasterizer.Width, _canvas.Rasterizer.Height) / _canvas.Detail);
 
         if (Settings.ShowRuler)
-            _guide.DrawRuler(mesh, StillNow(), min, max, Project, _scale, _live.OwnSize, _pitch, mouse, hovered && !_turning && !_painting && !overGizmo);
+            Guide.DrawRuler(mesh, StillNow(), min, max, Project, _scale, _live.OwnSize, _pitch, mouse, hovered && !_turning && !_painting && !overGizmo);
 
         if (gizmo)
             _gizmo.Draw(mouse, hovered, true);
@@ -921,11 +921,14 @@ public sealed partial class ClothesView : IDisposable
         return _still;
     }
 
-    private readonly SculptGuide _guide = new();
+    private SculptGuide? _guide;
+
+    private SculptGuide Guide
+        => _guide ??= new SculptGuide { Worn = () => _pieces.Where(p => !p.Item.Hidden.Contains(p.Key)) };
 
     /// <summary>The circle and square to show now, or null.</summary>
     private VitruvianFrame? FrameNow(SculptMesh mesh)
-        => _viewPose == ViewerPose.Vitruvian && Settings.ShowPerfectFrame ? _guide.Frame(mesh, StillNow(), _poseNodes, NoBoneEdits) : null;
+        => _viewPose == ViewerPose.Vitruvian && Settings.ShowPerfectFrame ? Guide.Frame(mesh, StillNow(), _poseNodes, NoBoneEdits) : null;
 
     private void DrawStillPoseMenu()
     {
