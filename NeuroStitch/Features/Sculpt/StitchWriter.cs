@@ -414,7 +414,12 @@ public static partial class StitchWriter
 
         try
         {
-            into[target] = ModelJoiner.Join(into[target], mdl.Write(), foreign);
+            var there = into[target];
+            var needed = ModelJoiner.UsedMaterials(new MdlFile(there)).Union(ModelJoiner.UsedMaterials(mdl), StringComparer.OrdinalIgnoreCase).ToList();
+            var same = needed.Count > ModelJoiner.MaxMaterials ? SameMaterials(target, needed, folders, into) : [];
+            into[target] = ModelJoiner.Join(WithNames(there, same), WithNames(mdl.Write(), same), foreign);
+            foreach (var gone in same.Keys)
+                Forget(gone, folders, into, owner);
             owner[target] = $"{owner[target]} with {name}";
             return string.Empty;
         }
@@ -422,6 +427,120 @@ public static partial class StitchWriter
         {
             return $"{owner[target]} and {name} can not become one: {ex.Message}.";
         }
+    }
+
+    /// <summary>
+    /// Materials that look exactly the same, such as those of two pieces of one mod. They can share one of the few places a model has for them.
+    /// </summary>
+    /// <returns>For each material that is not needed: the one to use instead.</returns>
+    private static Dictionary<string, string> SameMaterials(string target, List<string> materials, List<string> folders, IReadOnlyDictionary<string, byte[]> into)
+    {
+        var looks = new Dictionary<string, (string Name, int Folders)>(StringComparer.Ordinal);
+        var alike = new List<(string Name, string Look)>();
+        foreach (var material in materials.Where(m => !SkinRegex().IsMatch(m)))
+        {
+            var name = GameName(target, Path.GetFileName(material));
+            var files = folders.Select(f => into.GetValueOrDefault($"{f}/{name}".ToLowerInvariant())).OfType<byte[]>().ToList();
+            var all = files.Select(f => LookOf(f, into)).Distinct().ToList();
+            // One that differs by the color of the item has to stay on its own.
+            if (all.Count != 1 || all[0] is not { } look)
+                continue;
+
+            alike.Add((material, look));
+            // The one that is there for the most colors stays.
+            if (!looks.TryGetValue(look, out var best) || files.Count > best.Folders)
+                looks[look] = (material, files.Count);
+        }
+
+        return alike.Where(m => looks[m.Look].Name != m.Name).ToDictionary(m => m.Name, m => looks[m.Look].Name, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The same text for two materials that look the same, also when their textures have other names. Null if it can not be read.</summary>
+    private static string? LookOf(byte[] material, IReadOnlyDictionary<string, byte[]> into)
+    {
+        try
+        {
+            var mtrl = new MtrlFile(material);
+            foreach (ref var entry in mtrl.Textures.AsSpan())
+            {
+                var texture = TexturePath(entry).Replace('\\', '/').ToLowerInvariant();
+                entry.Path = into.TryGetValue(texture, out var picture) ? Hash(picture) : texture;
+            }
+
+            return Hash(mtrl.Write());
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+
+        static string Hash(byte[] bytes)
+            => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+    }
+
+    private static byte[] WithNames(byte[] model, Dictionary<string, string> names)
+    {
+        if (names.Count == 0)
+            return model;
+
+        var mdl = new MdlFile(model);
+        mdl.Materials = mdl.Materials.Select(m => names.GetValueOrDefault(m, m)).ToArray();
+        return mdl.Write();
+    }
+
+    /// <summary>Takes a material that was made for a joined piece out of the new mod again, with the textures nothing else uses.</summary>
+    private static void Forget(string material, List<string> folders, Dictionary<string, byte[]> into, Dictionary<string, string> owner)
+    {
+        if (!JoinedRegex().IsMatch(material))
+            return;
+
+        var textures = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var path in folders.Select(f => $"{f}/{Path.GetFileName(material)}".ToLowerInvariant()))
+        {
+            if (!into.Remove(path, out var bytes))
+                continue;
+
+            owner.Remove(path);
+            textures.UnionWith(TexturesOf(bytes).Select(t => TexturePath(t).Replace('\\', '/').ToLowerInvariant()).Where(t => JoinedRegex().IsMatch(t)));
+        }
+
+        if (textures.Count == 0)
+            return;
+
+        textures.ExceptWith(into.Where(f => f.Key.EndsWith(".mtrl", StringComparison.Ordinal)).SelectMany(f => TexturesOf(f.Value)).Select(t => TexturePath(t).Replace('\\', '/').ToLowerInvariant()));
+        foreach (var texture in textures)
+        {
+            into.Remove(texture);
+            owner.Remove(texture);
+        }
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"_s\d+[a-z]?\.(mtrl|tex)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex JoinedRegex();
+
+    /// <summary>
+    /// The materials a piece needs, to count them before anything is made. The same text for two pieces means that they can share it.
+    /// Counted in the model itself, the same way as when it is stitched.
+    /// </summary>
+    /// <param name="sewn">It goes onto another piece. What is not seen now is then left out, and does not count.</param>
+    public static HashSet<string> MaterialsOf(SculptPiece piece, byte[] model, bool sewn)
+    {
+        var part = piece.Part;
+        var filled = part.TriangleParts.ToHashSet();
+        var gone = part.PartNames.Where((p, i) => piece.IsOff(p.Id) || piece.ModTurnsOff(p.Attributes) || sewn && !filled.Contains(i)).Select(p => p.Id).ToHashSet();
+        var mdl = new MdlFile(ModelMeshLoader.Hide(model, gone) ?? model);
+        return ModelJoiner.UsedMaterials(mdl).Select(material =>
+        {
+            if (SkinRegex().IsMatch(material))
+                return material;
+
+            var file = Path.GetFileName(material);
+            var name = GameName(piece.Source.GamePath, file);
+            var versions = piece.Files.Where(f => f.Key.EndsWith("/" + file, StringComparison.OrdinalIgnoreCase) || f.Key.EndsWith("/" + name, StringComparison.OrdinalIgnoreCase))
+                .Select(f => f.Value).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            // With another look for each color of the item it can not be shared.
+            return versions.Count == 1 ? $"{piece.Item.GetHashCode()} {versions[0]}" : $"{piece.Item.GetHashCode()} {piece.Key} {material}";
+        }).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>

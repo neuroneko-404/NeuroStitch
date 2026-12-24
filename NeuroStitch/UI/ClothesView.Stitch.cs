@@ -225,9 +225,12 @@ public sealed partial class ClothesView
             if (OpenClothes.Count > 1)
                 NeuroStyle.Note(piece.Item.Name);
             DrawEarsAndTail(piece);
-            if (HostOf(piece) is { } host)
+            var host = HostOf(piece);
+            if (host != null)
                 NeuroStyle.Note($"Sewn onto: {host.Label}");
-            else if (_stitchOnto.GetValueOrDefault((piece.Item, piece.Key)).Name is { Length: > 0 } onto)
+            else if (Together(piece) is { Count: > 1 } together)
+                DrawRoom(together);
+            if (host == null && _stitchOnto.GetValueOrDefault((piece.Item, piece.Key)).Name is { Length: > 0 } onto)
                 NeuroStyle.Note($"Lands on: {onto}");
             if (piece == _piece)
                 DrawStitchChange(piece);
@@ -329,6 +332,44 @@ public sealed partial class ClothesView
     private List<SculptPiece> HostsFor(SculptPiece piece)
         => _pieces.Where(p => p != piece && !p.Item.Hidden.Contains(p.Key) && StitchWriter.IdOf(p.Source.GamePath) != null && HostOf(p) == null).ToList();
 
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<int[], HashSet<string>> _materialsOf = new();
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<int[], HashSet<string>> _materialsSewn = new();
+
+    /// <summary>The materials of a piece as it is shown now. Hiding a part gives another list of triangles, so then they are counted again.</summary>
+    private HashSet<string> MaterialsOf(SculptPiece piece, bool sewn)
+        => (sewn ? _materialsSewn : _materialsOf).GetValue(piece.Shown, _ =>
+        {
+            try
+            {
+                return _live.ReadFile(piece.Source.File, piece.Source.GamePath) is { Length: > 0 } model ? StitchWriter.MaterialsOf(piece, model, sewn) : [];
+            }
+            catch (Exception ex)
+            {
+                _logger.Problem($"Counting the materials of {piece.Key} failed: {ex}");
+                return [];
+            }
+        });
+
+    /// <summary>Everything that becomes one item with this piece, with the piece itself first.</summary>
+    private List<SculptPiece> Together(SculptPiece host)
+        => StitchPieces().Where(p => p != host && HostOf(p) == host).Concat(host.Slot is "til" or "zer" ? OtherTails(host) : []).Prepend(host).Distinct().ToList();
+
+    /// <param name="pieces">The one that holds the others goes first.</param>
+    private int MaterialCount(IEnumerable<SculptPiece> pieces)
+        => pieces.SelectMany((p, i) => MaterialsOf(p, i > 0 && p.Slot is not ("til" or "zer"))).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+
+    /// <summary>How many of the materials the game can show in one item are used, and what to do when it is too many.</summary>
+    private void DrawRoom(List<SculptPiece> together)
+    {
+        var count = MaterialCount(together);
+        if (count > ModelJoiner.MaxMaterials)
+            NeuroStyle.Problem($"Probably too much for one item: about {count} materials, and the game can show {ModelJoiner.MaxMaterials}. Sew a piece onto another item, or hide parts with Show / hide.");
+        else
+            NeuroStyle.Note($"Materials: {count} of {ModelJoiner.MaxMaterials}");
+        CtrlHelper.AddHoverText("A material is one kind of fabric. The game can show 10 in one item.\nPieces of one mod share the materials that are the same.\n\n"
+            + string.Join("\n", together.Select((p, i) => $"{p.Label}: {MaterialsOf(p, i > 0 && p.Slot is not ("til" or "zer")).Count}")));
+    }
+
     private void DrawSewOnto(SculptPiece piece)
     {
         if (StitchPieces().Any(p => HostOf(p) == piece))
@@ -339,7 +380,7 @@ public sealed partial class ClothesView
 
         if (NeuroStyle.Button(HostOf(piece) is { } host ? $"Sew onto: {host.Label}" : "Sew onto: nothing", "sewonto", NeuroStyle.Choice, WideButton(1)))
             _openInto = true;
-        CtrlHelper.AddHoverText("Makes this piece part of another one, so you wear both with one item.\nFor example a hat that comes with a top: then your hat slot is free. Or a clip that is part of your hair.\n\nThe game can show 10 materials in one item. With more it tells you, and then you hide some parts.");
+        CtrlHelper.AddHoverText("Makes this piece part of another one, so you wear both with one item.\nFor example a hat that comes with a top: then your hat slot is free. Or a clip that is part of your hair.\n\nThe game can show 10 materials in one item. The list shows how many it would be.");
     }
 
     private void DrawSewOntoMenu()
@@ -362,7 +403,11 @@ public sealed partial class ClothesView
         foreach (var host in hosts)
         {
             using var id = Im.Id.Push($"{host.Item.GetHashCode()}{host.Key}");
-            if (Im.Selectable($"{host.Label}: {host.Item.Name}", HostOf(piece) == host))
+            // Told before it is picked, so there is no surprise after pressing Stitch.
+            var count = MaterialCount(Together(host).Append(piece));
+            var full = count > ModelJoiner.MaxMaterials;
+            using var red = Im.Color.Push(ImGuiColor.Text, NeuroStyle.Wrong, full);
+            if (Im.Selectable($"{host.Label}: {host.Item.Name} ({(full ? $"probably too much, {count} of {ModelJoiner.MaxMaterials}" : $"{count} of {ModelJoiner.MaxMaterials}")} materials)###host", HostOf(piece) == host))
             {
                 _stitchInto[key] = (host.Item, host.Key);
                 _stitchOut.Remove((host.Item, host.Key));

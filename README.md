@@ -21,6 +21,7 @@ Open it in the game with `/neurostitch`. You need [Penumbra](https://github.com/
 - Put a whole mod on a free item, or make it work for more races
 - Undo what you saved in a mod
 - Stitch pieces of different mods, or merge whole mods and upscales, into one new mod
+- Sew several pieces onto one item, so your other slots stay free
 - Saves in the mod, so it works in Penumbra without the plugin
 
 ### [Neuro Bone Editor](https://github.com/neuroneko-404/NeuroBoneEditor): for your body

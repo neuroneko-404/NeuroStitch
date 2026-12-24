@@ -3,7 +3,7 @@
   <PropertyGroup>
     <AssemblyName>NeuroStitch</AssemblyName>
     <RootNamespace>NeuroStitch</RootNamespace>
-    <Version>0.1.0.12</Version>
+    <Version>0.1.0.13</Version>
     <Description>Neuro Stitch</Description>
     <CopyLocalLockfileAssemblies>true</CopyLocalLockfileAssemblies>
     <OutputPath>bin\$(Configuration)\</OutputPath>
