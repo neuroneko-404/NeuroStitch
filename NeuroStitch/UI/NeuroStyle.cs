@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Dalamud.Interface;
 using Dalamud.Interface.Utility;
 using NeuroStitch.Features;
@@ -16,31 +15,48 @@ public static class NeuroStyle
     // Only for what is wrong and why.
     public static readonly Vector4 Wrong = new(1.00f, 0.42f, 0.42f, 1f);
     public static readonly Vector4 DarkText = new(0.10f, 0.08f, 0.15f, 1f);
+    /// <summary>For the one button a page is about, such as Save. Only that one is filled, so it stands out.</summary>
+    public static readonly Vector4 Action = new(0.95f, 0.70f, 0.83f, 1f);
+    /// <summary>Only for small icons and lines, next to the other colors.</summary>
+    public static readonly Vector4 Peach = new(1.00f, 0.80f, 0.60f, 1f);
+    public static readonly Vector4 Bright = new(0.93f, 0.92f, 0.97f, 1f);
+
+    /// <summary>How see-through the pink is behind something that is picked.</summary>
+    public const float PickedFill = 0.20f;
+
+    /// <summary>The color of text on a button of this color.</summary>
+    public static Vector4 TextOn(Vector4 color)
+        => color == Action ? DarkText : Vector4.Lerp(color, Bright, color == Selected ? 0.25f : 0.60f);
 
     public static bool Button(string label, string id, Vector4 color, Vector2 size)
     {
-        using var colors = Im.Color.Push(ImGuiColor.Button, color)
-            .Push(ImGuiColor.ButtonHovered, Vector4.Lerp(color, Vector4.One, 0.45f))
-            .Push(ImGuiColor.ButtonActive, color with { X = color.X * 0.85f, Y = color.Y * 0.85f, Z = color.Z * 0.85f })
-            .Push(ImGuiColor.Text, DarkText);
+        // Dark and quiet. Color only shows what is picked, what the mouse is on, and the main button of a page.
+        var (filled, picked) = (color == Action, color == Selected);
+        using var colors = Im.Color.Push(ImGuiColor.Button, filled ? color : picked ? color with { W = PickedFill } : new Vector4(1f, 1f, 1f, 0.06f))
+            .Push(ImGuiColor.ButtonHovered, filled ? Vector4.Lerp(color, Vector4.One, 0.35f) : color with { W = picked ? 0.32f : 0.18f })
+            .Push(ImGuiColor.ButtonActive, filled ? color with { X = color.X * 0.85f, Y = color.Y * 0.85f, Z = color.Z * 0.85f } : color with { W = 0.42f })
+            .Push(ImGuiColor.Border, filled ? color : picked ? color with { W = 0.70f } : new Vector4(1f, 1f, 1f, 0.10f))
+            .Push(ImGuiColor.Text, TextOn(color));
+        using var shape = Im.Style.Push(ImStyleSingle.FrameRounding, 6f * ImGuiHelpers.GlobalScale)
+            .Push(ImStyleSingle.FrameBorderThickness, MathF.Max(1f, ImGuiHelpers.GlobalScale));
         return Im.Button($"{label}###{id}", size);
     }
 
-    public static void Icon(FontAwesomeIcon icon, Vector2 center)
+    public static void Icon(FontAwesomeIcon icon, Vector2 center, Vector4 paint)
     {
         var symbol = new AwesomeIcon(icon);
-        var color = new Rgba32((byte)(DarkText.X * 255), (byte)(DarkText.Y * 255), (byte)(DarkText.Z * 255), (byte)(255 * Im.Style.Alpha));
+        var color = new Rgba32((byte)(paint.X * 255), (byte)(paint.Y * 255), (byte)(paint.Z * 255), (byte)(255 * Im.Style.Alpha));
         using (AwesomeIcon.Font.Push())
             Im.Window.DrawList.Text((center - Im.Font.CalculateSize(symbol.Span) * 0.5f).Round(), color, symbol.Span);
     }
 
-    /// <summary>A light blue button with only a picture on it. Undo and redo look like this everywhere.</summary>
+    /// <summary>A button with only a light blue picture on it. Undo and redo look like this everywhere.</summary>
     public static bool IconButton(string id, FontAwesomeIcon icon, Vector2 size, bool disabled)
     {
         using var off = Im.Disabled(disabled);
         var clicked = Button(string.Empty, id, Choice, size);
         var bounds = Im.Item.Bounds;
-        Icon(icon, (bounds.Minimum + bounds.Maximum) * 0.5f);
+        Icon(icon, (bounds.Minimum + bounds.Maximum) * 0.5f, Choice);
         return clicked;
     }
 
@@ -57,15 +73,25 @@ public static class NeuroStyle
         var scale = ImGuiHelpers.GlobalScale;
         Im.Line.Spacing();
         var start = Im.Cursor.ScreenPosition;
+        var right = Im.ContentRegion.Available.X;
         var height = Im.Font.CalculateSize("X"u8).Y;
         Im.Window.DrawList.Shape.RectangleFilled(start, start + new Vector2(4f * scale, height),
             new Rgba32((byte)(color.X * 255), (byte)(color.Y * 255), (byte)(color.Z * 255), 255), 2f * scale);
         Im.Cursor.X += 12f * scale;
-        using (Im.Color.Push(ImGuiColor.Text, color))
+        using (Im.Color.Push(ImGuiColor.Text, Bright))
             Im.Text(title);
 
-        Im.Line.Same();
-        Note(explanation);
+        // A thin line to the right edge, and the explanation below it.
+        var from = Im.Item.Bounds.Maximum.X + 10f * scale;
+        var to = start.X + right;
+        var y = MathF.Round(start.Y + height * 0.5f);
+        if (to > from)
+            Im.Window.DrawList.Shape.Line(new Vector2(from, y), new Vector2(to, y), new Rgba32(255, 255, 255, 30), MathF.Max(1f, scale));
+        if (explanation.Length > 0)
+        {
+            Im.Cursor.X += 12f * scale;
+            Note(explanation);
+        }
         Im.Line.Spacing();
     }
 
@@ -79,9 +105,10 @@ public static class NeuroStyle
         Im.Line.Spacing();
         var start = Im.Cursor.ScreenPosition;
         var size = new Vector2(MathF.Max(Im.ContentRegion.Available.X, 1f), Im.Style.FrameHeight);
-        using (Im.Color.Push(ImGuiColor.Button, color with { W = 0.10f })
-                   .Push(ImGuiColor.ButtonHovered, color with { W = 0.25f })
-                   .Push(ImGuiColor.ButtonActive, color with { W = 0.35f }))
+        using (Im.Color.Push(ImGuiColor.Button, new Vector4(0f, 0f, 0f, 0.28f))
+                   .Push(ImGuiColor.ButtonHovered, color with { W = 0.14f })
+                   .Push(ImGuiColor.ButtonActive, color with { W = 0.25f })
+                   .Push(ImGuiColor.Border, Vector4.Zero))
         {
             if (Im.Button($"###fold{key}", size))
             {
@@ -97,17 +124,18 @@ public static class NeuroStyle
         var shape = Im.Window.DrawList.Shape;
         shape.RectangleFilled(start, start + new Vector2(4f * scale, size.Y), paint, 2f * scale);
 
-        // An arrow that points down when open, and to the right when folded.
-        var middle = start + new Vector2(16f * scale, size.Y * 0.5f);
+        // An arrow at the right end that points down when open, and to the right when folded.
+        var middle = start + new Vector2(size.X - 16f * scale, size.Y * 0.5f);
         var (wide, low) = (4f * scale, 2.5f * scale);
         var (a, b, c) = open
             ? (new Vector2(-wide, -low), new Vector2(0, low), new Vector2(wide, -low))
             : (new Vector2(-low, -wide), new Vector2(low, 0), new Vector2(-low, wide));
-        shape.Line(middle + a, middle + b, paint, 2f * scale);
-        shape.Line(middle + b, middle + c, paint, 2f * scale);
+        var soft = new Rgba32(190, 186, 208, 255);
+        shape.Line(middle + a, middle + b, soft, 1.5f * scale);
+        shape.Line(middle + b, middle + c, soft, 1.5f * scale);
 
-        Im.Cursor.ScreenPosition = start + new Vector2(28f * scale, (size.Y - Im.Font.CalculateSize("X"u8).Y) * 0.5f);
-        using (Im.Color.Push(ImGuiColor.Text, color))
+        Im.Cursor.ScreenPosition = start + new Vector2(14f * scale, (size.Y - Im.Font.CalculateSize("X"u8).Y) * 0.5f);
+        using (Im.Color.Push(ImGuiColor.Text, Bright))
             Im.Text(title);
         if (explanation.Length > 0)
         {
@@ -118,6 +146,44 @@ public static class NeuroStyle
         Im.Cursor.ScreenPosition = end;
         Im.Line.Spacing();
         return open;
+    }
+
+    /// <summary>A setting: its name with the explanation below it, and a switch at the right end.</summary>
+    /// <returns>Whether it was changed.</returns>
+    public static bool Switch(string name, string explanation, ref bool on)
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        var start = Im.Cursor.ScreenPosition;
+        var width = MathF.Max(1f, Im.ContentRegion.Available.X);
+        var knob = new Vector2(34f, 18f) * scale;
+        var pad = 7f * scale;
+        var text = MathF.Max(60f * scale, width - knob.X - 34f * scale);
+        var line = Im.Font.CalculateSize("X"u8).Y;
+        var below = explanation.Length > 0 ? Im.Font.CalculateSize(explanation, true, text).Y + 3f * scale : 0f;
+        var height = MathF.Max(knob.Y, line + below) + 2f * pad;
+        var changed = Im.InvisibleButton($"###switch{name}", new Vector2(width, height));
+        if (changed)
+            on = !on;
+
+        var dl = Im.Window.DrawList;
+        byte Fade(float alpha)
+            => (byte)(Math.Clamp(alpha * Im.Style.Alpha, 0f, 1f) * 255f);
+        Rgba32 Paint(Vector4 c, float alpha)
+            => new((byte)(c.X * 255), (byte)(c.Y * 255), (byte)(c.Z * 255), Fade(alpha));
+        if (Im.Item.Hovered())
+            dl.Shape.RectangleFilled(start, start + new Vector2(width, height), Paint(Vector4.One, 0.05f), 6f * scale);
+
+        dl.Text(start + new Vector2(12f * scale, pad), Paint(Bright, 1f), name);
+        var min = start + new Vector2(width - knob.X - 10f * scale, MathF.Round((height - knob.Y) * 0.5f));
+        var radius = knob.Y * 0.5f;
+        dl.Shape.RectangleFilled(min, min + knob, on ? Paint(Selected, 1f) : new Rgba32(70, 66, 84, Fade(1f)), radius);
+        dl.Shape.CircleFilled(new Vector2(on ? min.X + knob.X - radius : min.X + radius, min.Y + radius), radius - 3f * scale, Paint(Vector4.One, 1f));
+        dl.Shape.Line(start + new Vector2(0f, height), start + new Vector2(width, height), new Rgba32(255, 255, 255, Fade(0.08f)), MathF.Max(1f, scale));
+
+        if (explanation.Length > 0)
+            dl.Text(Im.Font.Current, Im.Font.CurrentSize, start + new Vector2(12f * scale, pad + line + 3f * scale), Paint(new Vector4(0.62f, 0.60f, 0.70f, 1f), 1f), explanation, text);
+
+        return changed;
     }
 
     /// <summary>From the settings: delete buttons work on the first click.</summary>
@@ -133,26 +199,6 @@ public static class NeuroStyle
     {
         using var red = Im.Color.Push(ImGuiColor.Text, Wrong);
         Im.TextWrapped(text);
-    }
-
-    private static readonly SlowGame Slow = new();
-    private static long _lastView;
-
-    /// <summary>A tip in the free corner of a 3D view, only while the game itself is slow.</summary>
-    /// <param name="corner">The top left of the view.</param>
-    public static void QuietPlaceTip(Vector2 corner)
-    {
-        var now = Stopwatch.GetTimestamp();
-        var slow = Slow.Next(Stopwatch.GetElapsedTime(_lastView, now).TotalMilliseconds);
-        _lastView = now;
-        if (!slow)
-            return;
-
-        var scale = ImGuiHelpers.GlobalScale;
-        var at = corner + new Vector2(12f, 10f) * scale;
-        var dl = Im.Window.DrawList;
-        dl.Text(at, new Rgba32(255, 214, 140, 255), $"Low fps");
-        dl.Text(at + new Vector2(0f, Im.Font.CalculateSize("X"u8).Y + 2f * scale), new Rgba32(225, 222, 235, 255), $"Editing is smoothest in a quiet place.");
     }
 
     /// <summary>Quiet text that explains something.</summary>

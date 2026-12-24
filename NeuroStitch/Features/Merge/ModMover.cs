@@ -40,7 +40,11 @@ public static partial class ModMover
 
     /// <param name="Copies">The files to copy: from where, and where to in the new mod.</param>
     /// <param name="Written">The files that are made new.</param>
-    public sealed record Plan(JObject Meta, List<(string From, string To)> Copies, Dictionary<string, byte[]> Written, List<string> Notes);
+    public sealed record Plan(JObject Meta, List<(string From, string To)> Copies, Dictionary<string, byte[]> Written, List<string> Notes)
+    {
+        /// <summary>Files that are read, changed and written one at a time, because together they would not fit in the memory.</summary>
+        public List<(string From, string To, Func<byte[], byte[]> Change)> Changes { get; init; } = [];
+    }
 
     public static readonly (ushort Race, string Name)[] AllRaces =
     [
@@ -138,6 +142,8 @@ public static partial class ModMover
 
             foreach (var (from, to) in plan.Copies)
                 File.Copy(from, Target(to), true);
+            foreach (var (from, to, change) in plan.Changes)
+                File.WriteAllBytes(Target(to), change(File.ReadAllBytes(from)));
             foreach (var (to, bytes) in plan.Written)
                 File.WriteAllBytes(Target(to), bytes);
             File.WriteAllText(Path.Combine(temporary, "meta.json"), plan.Meta.ToString(Formatting.Indented));

@@ -247,7 +247,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
 
         using (Im.Disabled(!ready))
         {
-            if (NeuroStyle.Button(_making != null ? "Making it..." : ready ? "Make the new mod" : "Pick an item or a race first", "makechange", NeuroStyle.Selected, Wide))
+            if (NeuroStyle.Button(_making != null ? "Making it..." : ready ? "Make the new mod" : "Pick an item or a race first", "makechange", NeuroStyle.Action, Wide))
                 Make((_name.Length > 0 ? _name : AutoName).Trim());
         }
         CtrlHelper.AddHoverText("Makes a new mod and puts it in Penumbra, with the options you have chosen now.\nYour old mod is not changed.");

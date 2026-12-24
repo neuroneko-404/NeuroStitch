@@ -650,6 +650,21 @@ public sealed class SculptLive : IDisposable
         }
     }
 
+    private List<Merge.EmoteMover.Place>? _emotes;
+
+    /// <summary>The idles, dances and other emotes of the game.</summary>
+    public List<Merge.EmoteMover.Place> Emotes
+        => _emotes ??= Merge.EmoteMover.Places(_data.GetExcelSheet<Lumina.Excel.Sheets.Emote>().Select(e =>
+        {
+            string Key(int index)
+                => e.ActionTimeline[index] is { RowId: > 0 } row && row.ValueNullable is { } timeline ? timeline.Key.ExtractText() : string.Empty;
+            return (e.Name.ExtractText(), e.TextCommand.ValueNullable?.Command.ExtractText() ?? string.Empty, Key(0), Key(1));
+        }));
+
+    /// <summary>How large the game shows your own character.</summary>
+    public float OwnSize
+        => CharacterSize.Of(_objects.LocalPlayer?.Address ?? 0);
+
     public byte[]? ReadFile(string resolved, string gamePath)
         => Path.IsPathRooted(resolved)
             ? AnyCase(resolved) is { } file ? File.ReadAllBytes(file) : null

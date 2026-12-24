@@ -11,6 +11,9 @@ public sealed class PluginConfiguration
     {
         public bool OpenWindowAtStart { get; set; }
 
+        /// <summary>The menu on the left shows only pictures.</summary>
+        public bool SmallMenu { get; set; }
+
         /// <summary>The version of the patch notes that were shown last.</summary>
         public string ReadNotes { get; set; } = string.Empty;
 
@@ -51,6 +54,12 @@ public sealed class PluginConfiguration
         public float SmoothStrength { get; set; } = 30f;
         public float Hardness { get; set; }
         public float Limit { get; set; } = 50f;
+
+        /// <summary>Centimeters next to the body.</summary>
+        public bool ShowRuler { get; set; }
+
+        /// <summary>The circle and square behind the Vitruvian Man pose.</summary>
+        public bool ShowPerfectFrame { get; set; } = true;
     }
 
     private sealed class Saved

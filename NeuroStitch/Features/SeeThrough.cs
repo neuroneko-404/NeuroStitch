@@ -23,21 +23,51 @@ public sealed class SeeThrough
     // The same picture again and again at half the size, so far away hair does not flicker.
     private readonly List<(int Width, int Height, byte[] Shown)> _sizes = [];
 
-    private SeeThrough(int width, int height, byte[] shown)
+    // The light and dark lines of the strands, from the bumps on the same texture. 128 is flat.
+    private readonly List<byte[]> _lines = [];
+
+    // For every dot: 1 when it and all dots around it are shown, 2 when none is, and 0 at an edge.
+    private readonly List<byte[]> _around = [];
+
+    private static byte[] AroundOf(int width, int height, byte[] shown)
     {
+        var around = new byte[shown.Length];
+        System.Threading.Tasks.Parallel.For(0, height, y =>
+        {
+            var (up, here, down) = ((y == 0 ? height - 1 : y - 1) * width, y * width, (y + 1 == height ? 0 : y + 1) * width);
+            for (var x = 0; x < width; x++)
+            {
+                var (left, right) = (x == 0 ? width - 1 : x - 1, x + 1 == width ? 0 : x + 1);
+                var count = 0;
+                foreach (var row in (ReadOnlySpan<int>)[up, here, down])
+                    count += (shown[row + left] >= Least ? 1 : 0) + (shown[row + x] >= Least ? 1 : 0) + (shown[row + right] >= Least ? 1 : 0);
+                around[here + x] = (byte)(count == 9 ? 1 : count == 0 ? 2 : 0);
+            }
+        });
+        return around;
+    }
+
+    private SeeThrough(int width, int height, byte[] shown, byte[] lines)
+    {
+        _lines.Add(lines);
+        _around.Add(AroundOf(width, height, shown));
         _sizes.Add((width, height, shown));
         while (width > 4 && height > 4)
         {
             var (w, h) = (width / 2, height / 2);
             var half = new byte[w * h];
+            var fewer = new byte[w * h];
             for (var y = 0; y < h; y++)
             for (var x = 0; x < w; x++)
             {
                 var at = y * 2 * width + x * 2;
                 half[y * w + x] = (byte)((shown[at] + shown[at + 1] + shown[at + width] + shown[at + width + 1] + 2) / 4);
+                fewer[y * w + x] = (byte)((lines[at] + lines[at + 1] + lines[at + width] + lines[at + width + 1] + 2) / 4);
             }
 
-            (width, height, shown) = (w, h, half);
+            (width, height, shown, lines) = (w, h, half, fewer);
+            _lines.Add(lines);
+            _around.Add(AroundOf(width, height, shown));
             _sizes.Add((width, height, shown));
         }
     }
@@ -55,7 +85,43 @@ public sealed class SeeThrough
         var (width, height, shown) = _sizes[size];
         u -= MathF.Floor(u);
         v -= MathF.Floor(v);
-        return !(u >= 0f && v >= 0f) || shown[Math.Min(height - 1, (int)(v * height)) * width + Math.Min(width - 1, (int)(u * width))] >= Least;
+        if (!(u >= 0f && v >= 0f))
+            return true;
+
+        // Most places are far from an edge: the smallest and largest value around it already tell.
+        var near = _around[size][Math.Min(height - 1, (int)(v * height)) * width + Math.Min(width - 1, (int)(u * width))];
+        if (near != 0)
+            return near == 1;
+
+        // Blended between the four dots around this place. Else every dot is a square block from close by.
+        var (x, y) = (u * width - 0.5f, v * height - 0.5f);
+        var (left, up) = ((int)MathF.Floor(x), (int)MathF.Floor(y));
+        var (across, down) = (x - left, y - up);
+        var (right, below) = (left + 1 >= width ? 0 : left + 1, (up + 1 >= height ? 0 : up + 1) * width);
+        (left, up) = (left < 0 ? width - 1 : Math.Min(left, width - 1), (up < 0 ? height - 1 : Math.Min(up, height - 1)) * width);
+        var above = shown[up + left] + (shown[up + right] - shown[up + left]) * across;
+        var under = shown[below + left] + (shown[below + right] - shown[below + left]) * across;
+        return above + (under - above) * down >= Least;
+    }
+
+    /// <summary>How much lighter or darker the bumps of the strands make this place, around 1.</summary>
+    public float LineAt(int size, float u, float v)
+    {
+        var (width, height, _) = _sizes[size];
+        var lines = _lines[size];
+        u -= MathF.Floor(u);
+        v -= MathF.Floor(v);
+        if (!(u >= 0f && v >= 0f))
+            return 1f;
+
+        var (x, y) = (MathF.Max(0f, u * width - 0.5f), MathF.Max(0f, v * height - 0.5f));
+        var (left, up) = (Math.Min((int)x, width - 1), Math.Min((int)y, height - 1));
+        var (right, below) = (Math.Min(left + 1, width - 1), Math.Min(up + 1, height - 1) * width);
+        var (across, down) = (x - left, y - up);
+        up *= width;
+        var above = lines[up + left] + (lines[up + right] - lines[up + left]) * across;
+        var under = lines[below + left] + (lines[below + right] - lines[below + left]) * across;
+        return 1f + (above + (under - above) * down - 128f) * (0.65f / 128f);
     }
 
     /// <param name="material">The material file.</param>
@@ -107,8 +173,13 @@ public sealed class SeeThrough
         for (var i = 0; i < shown.Length; i++)
             shown[i] = colors[i * 4 + channel];
 
+        // The bumps go sideways and up. Strands run up and down on most hair, so sideways counts most.
+        var lines = new byte[shown.Length];
+        for (var i = 0; i < lines.Length; i++)
+            lines[i] = (byte)Math.Clamp(128f + (colors[i * 4 + 2] - 128f) + 0.5f * (colors[i * 4 + 1] - 128f), 0f, 255f);
+
         // All or nothing see-through means this texture is used in another way.
-        return shown.Any(s => s < Least) && shown.Any(s => s >= Least) ? new SeeThrough(width, height, shown) : null;
+        return shown.Any(s => s < Least) && shown.Any(s => s >= Least) ? new SeeThrough(width, height, shown, lines) : null;
     }
 
     /// <summary>

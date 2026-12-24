@@ -1,0 +1,78 @@
+namespace NeuroStitch.Features;
+
+/// <summary>The lowest places of the feet, or of the shoes on them, so a body can stand on the ground in any pose and with any body shape.</summary>
+public sealed class SolePoints
+{
+    private readonly record struct Point(Vector3 Place, (string Bone, float Weight)[] Pull);
+
+    private readonly List<Point> _points = [];
+
+    /// <summary>All ways that do not point up. A foot can only touch the ground with a point that lies the farthest in one of them.</summary>
+    private static readonly Vector3[] Ways = (
+        from x in Enumerable.Range(-2, 5)
+        from y in Enumerable.Range(-2, 3)
+        from z in Enumerable.Range(-2, 5)
+        where x != 0 || y != 0 || z != 0
+        select Vector3.Normalize(new Vector3(x, y, z))).Distinct().ToArray();
+
+    public SolePoints(IEnumerable<ViewerModelPart> parts)
+    {
+        foreach (var part in parts)
+        {
+            // By the bone that pulls it the most, as toes can bend away from the rest of the foot.
+            var corners = new Dictionary<string, List<int>>();
+            for (var v = 0; v < part.Positions.Length && v + 1 < part.InfluenceStart.Length; v++)
+            {
+                var (most, bone) = (0f, string.Empty);
+                for (var i = part.InfluenceStart[v]; i < part.InfluenceStart[v + 1]; i++)
+                {
+                    if (part.InfluenceWeights[i] > most)
+                        (most, bone) = (part.InfluenceWeights[i], part.BoneNames[part.InfluenceBones[i]]);
+                }
+
+                // Only what is on a foot: a long tail or cape may hang lower.
+                if (!bone.StartsWith("j_asi_d_", StringComparison.Ordinal) && !bone.StartsWith("j_asi_e_", StringComparison.Ordinal) && (part.Slot != "sho" || part.Positions[v].Y > 0.1f))
+                    continue;
+
+                if (!corners.TryGetValue(bone, out var list))
+                    corners[bone] = list = [];
+                list.Add(v);
+            }
+
+            foreach (var v in corners.Values.SelectMany(list => Ways.Select(way => list.MaxBy(v => Vector3.Dot(part.Positions[v], way)))).Distinct())
+            {
+                var pull = new (string, float)[part.InfluenceStart[v + 1] - part.InfluenceStart[v]];
+                for (var i = 0; i < pull.Length; i++)
+                    pull[i] = (part.BoneNames[part.InfluenceBones[part.InfluenceStart[v] + i]], part.InfluenceWeights[part.InfluenceStart[v] + i]);
+                _points.Add(new Point(part.Positions[v], pull));
+            }
+        }
+    }
+
+    /// <summary>How high the lowest point is in this pose, or null without feet.</summary>
+    /// <param name="skins">How every bone moved, or null for how the models were made.</param>
+    public float? Lowest(IReadOnlyDictionary<string, Matrix4x4>? skins)
+    {
+        if (skins == null)
+            return _points.Count > 0 ? _points.Min(p => p.Place.Y) : null;
+
+        var lowest = float.PositiveInfinity;
+        foreach (var (place, pull) in _points)
+        {
+            var (height, total) = (0f, 0f);
+            foreach (var (bone, weight) in pull)
+            {
+                if (!skins.TryGetValue(bone, out var skin))
+                    continue;
+
+                height += Vector3.Transform(place, skin).Y * weight;
+                total += weight;
+            }
+
+            if (total > 0.01f)
+                lowest = MathF.Min(lowest, height / total);
+        }
+
+        return float.IsFinite(lowest) ? lowest : null;
+    }
+}

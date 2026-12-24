@@ -64,8 +64,7 @@ public sealed partial class ClothesView
 
     private static void Step(string title)
     {
-        using (Im.Color.Push(ImGuiColor.Text, NeuroStyle.Selected))
-            Im.Text(title);
+        NeuroStyle.Section(title, string.Empty, NeuroStyle.Selected);
     }
 
     private float _saveHeight;
@@ -115,7 +114,7 @@ public sealed partial class ClothesView
                 ToggleList();
             }
 
-            if (NeuroStyle.Button(_choosing ? "Close list" : "Load a mod", "loadmod", none && !_choosing ? NeuroStyle.Selected : NeuroStyle.Clipboard, WideButton(1)))
+            if (NeuroStyle.Button(_choosing ? "Close list" : "Load a mod", "loadmod", none && !_choosing ? NeuroStyle.Action : NeuroStyle.Clipboard, WideButton(1)))
                 ToggleList();
             CtrlHelper.AddHoverText("Pick a mod from the list. The ones you wear now are at the top, but you do not have to wear it.\nYou see it the way the maker made it.");
         }
@@ -219,7 +218,7 @@ public sealed partial class ClothesView
                 var old = SculptLive.OptionName(preset);
                 var replaces = !preset.SavedOnce && FitsOf(item)?.Options.Contains(old) == true;
                 var sure = _sure.Id == $"save{preset.Id}" && Environment.TickCount64 < _sure.Until;
-                if (NeuroStyle.Button(replaces && sure ? "Replace the old one. Sure?" : "Save in the mod", "savemod", NeuroStyle.Selected, WideButton(1) with { Y = NeuroStyle.TallButton }))
+                if (NeuroStyle.Button(replaces && sure ? "Replace the old one. Sure?" : "Save in the mod", "savemod", NeuroStyle.Action, WideButton(1) with { Y = NeuroStyle.TallButton }))
                 {
                     if (!replaces || NeuroStyle.SureToDelete(sure))
                     {
@@ -380,7 +379,7 @@ public sealed partial class ClothesView
 
         using (Im.Disabled(!item.Places.ContainsKey(piece.Key)))
         {
-            if (Im.Button("Reset this piece##putback"u8, WideButton(1)))
+            if (NeuroStyle.Button("Reset this piece", "putback", NeuroStyle.Choice, WideButton(1)))
             {
                 Remember(item, piece.Key, item.Places.GetValueOrDefault(piece.Key));
                 item.Places.Remove(piece.Key);

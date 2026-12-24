@@ -35,8 +35,11 @@ public sealed class PosedPicture<TMarks>(string name) : IDisposable where TMarks
     private Task? _drawing;
     private bool _forget;
     private int _askedKey;
+    private bool _askedFine;
+    private Matrix4x4 _askedView;
     private long _askedAt;
     private long _usedAt;
+    private int _usedFrame = -10;
 
     // Used in the background only.
     private readonly List<(Vector3[], int[])> _drawn = new();
@@ -53,10 +56,11 @@ public sealed class PosedPicture<TMarks>(string name) : IDisposable where TMarks
     public void Update(ITextureProvider textures, int key, Func<Scene> scene)
     {
         // Not looked at for a while: the old picture would flash up for a moment.
-        var now = Environment.TickCount64;
-        if (now - _usedAt > 500)
+        // One slow frame of the game takes long too, but then no frame was skipped.
+        var (now, frame) = (Environment.TickCount64, Im.State.FrameCount);
+        if (now - _usedAt > 500 && frame - _usedFrame > 1)
             Forget();
-        _usedAt = now;
+        (_usedAt, _usedFrame) = (now, frame);
 
         if (_drawing is { IsCompleted: true } done)
         {
@@ -69,12 +73,15 @@ public sealed class PosedPicture<TMarks>(string name) : IDisposable where TMarks
             _forget = false;
         }
 
-        if (_drawing != null || _shown.Image != null && key == _askedKey || _askedAt != 0 && Stopwatch.GetElapsedTime(_askedAt).TotalSeconds < 1d / MaxPictures)
+        if (_drawing != null || _shown.Image != null && key == _askedKey && _askedFine || _askedAt != 0 && Stopwatch.GetElapsedTime(_askedAt).TotalSeconds < 1d / MaxPictures)
             return;
 
         var (wanted, canvas) = (scene(), _next);
+        // Turning the view has to feel quick. When only the character moves, or nothing at all, there is more time.
+        var fine = _askedFine = key == _askedKey || MeshRasterizer.FineFits(wanted.View == _askedView ? 60 : 18);
+        _askedView = wanted.View;
         (_askedKey, _askedAt) = (key, Stopwatch.GetTimestamp());
-        _drawing = Task.Run(() => Draw(textures, wanted, canvas));
+        _drawing = Task.Run(() => Draw(textures, wanted, canvas, fine));
     }
 
     public void Show(Vector2 min)
@@ -112,7 +119,7 @@ public sealed class PosedPicture<TMarks>(string name) : IDisposable where TMarks
         canvas.Image = null;
     }
 
-    private void Draw(ITextureProvider textures, Scene scene, Canvas canvas)
+    private void Draw(ITextureProvider textures, Scene scene, Canvas canvas, bool fine)
     {
         _drawn.Clear();
         _looks.Clear();
@@ -139,7 +146,7 @@ public sealed class PosedPicture<TMarks>(string name) : IDisposable where TMarks
         }
 
         Parallel.ForEach(_looks.Distinct(), part => part.UpdateShades());
-        canvas.Rasterizer.Render(scene.Width, scene.Height, _drawn, null, _looks, _tints, scene.Look > 0);
+        canvas.Rasterizer.Render(scene.Width, scene.Height, _drawn, null, _looks, _tints, scene.Look > 0, fine);
         canvas.Image = textures.CreateFromRaw(RawImageSpecification.Rgba32(scene.Width, scene.Height), canvas.Rasterizer.Pixels, name);
         canvas.Marks = scene.Marks;
     }

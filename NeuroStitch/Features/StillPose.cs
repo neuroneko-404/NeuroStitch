@@ -19,6 +19,10 @@ public sealed class StillPose
 
     public ViewerPose Pose { get; }
 
+    /// <summary>How every bone moved, by name.</summary>
+    public IReadOnlyDictionary<string, Matrix4x4> Skins
+        => _skins;
+
     private StillPose(ViewerPose pose)
         => Pose = pose;
 

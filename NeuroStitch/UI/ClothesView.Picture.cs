@@ -210,6 +210,8 @@ public sealed partial class ClothesView
     }
 
     /// <summary>Starts a new picture when something in it changed, unless one is still being drawn. The next frame asks again.</summary>
+    private bool _askedFine;
+
     private void AskPicture(SculptMesh mesh, int width, int height, Vector2 size, Vector3? brush, Vector3 toViewer)
     {
         var detail = _painting ? StrokeDetail : 1f;
@@ -248,7 +250,7 @@ public sealed partial class ClothesView
         foreach (var bit in _hiddenBits)
             hash.Add(bit);
         var key = hash.ToHashCode();
-        if (_drawing != null || _canvas.Image != null && key == _askedKey || _askedAt != 0 && Stopwatch.GetElapsedTime(_askedAt).TotalSeconds < 1d / MaxPictures)
+        if (_drawing != null || _canvas.Image != null && key == _askedKey && _askedFine || _askedAt != 0 && Stopwatch.GetElapsedTime(_askedAt).TotalSeconds < 1d / MaxPictures)
             return;
 
         var view = MeshViewMatrix(_center, _yaw, _pitch)
@@ -257,8 +259,11 @@ public sealed partial class ClothesView
             * Matrix4x4.CreateScale(detail);
         var scene = MakeScene(mesh, target, width, height, detail, view, brush, toViewer, still);
         var canvas = _nextCanvas;
+        // A stroke has to keep up with the mouse. When nothing moved since the last picture, there is time for a fine one.
+        var fine = !_painting && (key == _askedKey || MeshRasterizer.FineFits(18));
+        _askedFine = fine || _painting;
         (_askedKey, _askedAt) = (key, Stopwatch.GetTimestamp());
-        _drawing = Task.Run(() => Draw(scene, canvas));
+        _drawing = Task.Run(() => Draw(scene, canvas, fine));
     }
 
     private Scene MakeScene(SculptMesh mesh, SculptMesh target, int width, int height, float detail, Matrix4x4 view, Vector3? brush, Vector3 toViewer, StillPose? still)
@@ -324,7 +329,7 @@ public sealed partial class ClothesView
     }
 
     /// <summary>In the background: may not touch anything of the window but what is only for this.</summary>
-    private void Draw(Scene scene, Canvas canvas)
+    private void Draw(Scene scene, Canvas canvas, bool fine)
     {
         var (mesh, view, toViewer, look) = (scene.Mesh, scene.View, scene.ToViewer, scene.Look);
         var count = mesh.Base.Length;
@@ -416,7 +421,7 @@ public sealed partial class ClothesView
         DrawPieces(scene, count);
         while (_looks.Count < _drawn.Count)
             _looks.Add(null);
-        canvas.Rasterizer.Render(scene.Width, scene.Height, _drawn, _colors, _looks, facets: look > 0);
+        canvas.Rasterizer.Render(scene.Width, scene.Height, _drawn, _colors, _looks, facets: look > 0, fine: fine);
         canvas.Image = _textures.CreateFromRaw(RawImageSpecification.Rgba32(scene.Width, scene.Height), canvas.Rasterizer.Pixels, "SculptViewer");
         (canvas.View, canvas.Detail) = (view, scene.Detail);
     }

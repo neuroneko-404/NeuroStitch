@@ -400,7 +400,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
         CtrlHelper.AddHoverText("The name of the new mod in Penumbra.");
         using (Im.Disabled(_preview?.Plan == null || _merging != null))
         {
-            if (NeuroStyle.Button(_merging != null ? "Merging..." : "Merge into one new mod", "merge", NeuroStyle.Selected, Wide))
+            if (NeuroStyle.Button(_merging != null ? "Merging..." : "Merge into one new mod", "merge", NeuroStyle.Action, Wide))
                 Merge(name.Trim());
         }
         CtrlHelper.AddHoverText("Makes a new mod and puts it in Penumbra, with the options you have chosen now.\nYour old mods are not changed.");

@@ -2,10 +2,10 @@
   "Author": "OnlyCats",
   "Name": "Neuro Stitch",
   "Punchline": "Change clothes by hand and stitch mods together.",
-  "Description": "Brush, move and hide parts of clothes from your mods in a 3D view, make toggles for them, stitch pieces of different mods into one new mod, and merge whole mods with their upscales. Everything is saved in your mods as Penumbra options. Parts of it come from the Neuro Bone Editor, which is based on Customize+ by Risa and Contributors.",
+  "Description": "Change the clothes of your mods by hand in a 3D view. No Blender needed.\n\n- Edit clothes: brush, move and hide parts, and make toggles for them.\n- Stitch: put pieces of different mods together into one new mod.\n- Merge mods: a mod and its upscales in one mod, with options for all bodies.\n- Item & race: put a mod on another item, or make it work for more races.\n- Idles & dances: put the idle or dance of a mod on any other one, and pick it in Penumbra.\n- Undo saves: put a mod back to how it was.\n\nEverything is saved in your mods as Penumbra options, so it stays without this plugin. Keep a backup of your mods.\nParts of it come from the Neuro Bone Editor, which is based on Customize+ by Risa and Contributors.",
   "InternalName": "NeuroStitch",
   "ApplicableVersion": "any",
-  "AssemblyVersion": "0.1.0.13",
+  "AssemblyVersion": "0.2.0.0",
   "RepoUrl": "https://github.com/neuroneko-404/NeuroStitch",
   "Tags": [ "Penumbra", "Clothes", "Mods", "Appearance" ]
 }

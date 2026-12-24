@@ -13,12 +13,20 @@ public readonly record struct ViewerBoneEdit(Vector3 Translation, Quaternion Rot
 /// <param name="ArmDegrees">How far the arms point up from straight out to the side. Below zero points them down.</param>
 /// <param name="LegDegrees">How far each leg points away from straight down.</param>
 /// <param name="Help">Shown when hovering it.</param>
-public sealed record ViewerPose(string Name, float ArmDegrees, float LegDegrees, string Help)
+/// <param name="Straight">Whether arms, hands and legs are one straight line, also if the body shape bends them.</param>
+public sealed record ViewerPose(string Name, float ArmDegrees, float LegDegrees, string Help, bool Straight = false)
 {
     public static readonly ViewerPose T = new("T-pose", 0f, 30f, "Arms straight out, legs apart. Every part is easy to reach.");
     public static readonly ViewerPose A = new("A-pose", -45f, 8f, "Arms down at an angle, legs a little apart. Shoulders and armpits look the most natural, the way 3D models are made.");
     public static readonly ViewerPose Star = new("Star", 25f, 30f, "Like the Vitruvian Man: arms raised a little, legs wide apart. Good for the sides, armpits and inner legs.");
     public static readonly ViewerPose Together = new("Feet together", 0f, 2f, "Like the Vitruvian Man: arms straight out, legs closed. Shows how legs and hips look when standing.");
+
+    /// <summary>Not in the list, as only the bone editor can show the other arms and legs with it.</summary>
+    public static readonly ViewerPose Vitruvian = new("Vitruvian Man", 0f, 2f,
+        "The drawing with the circle and the square, to compare your sizes with.\nThe straight hands should touch the square, the raised hands and the spread feet the circle.", true);
+
+    /// <summary>No pose at all: how the models were made. Not in the list, as it is what the view shows without a pose.</summary>
+    public static readonly ViewerPose AsMade = new("As made", 0f, 0f, string.Empty);
 
     public static readonly ViewerPose[] All = [T, A, Star, Together];
 }
@@ -68,6 +76,9 @@ public static class ViewerTPose
                 ApplyEdit(i, edit, source, parents, below, positions, rotations, scales);
         }
 
+        if (pose.Straight)
+            Straighten(pose, byName, source, parents, below, positions, rotations);
+
         for (var i = 0; i < count; i++)
         {
             var s = source[i];
@@ -85,6 +96,9 @@ public static class ViewerTPose
     // Arms go out to the sides at the angle of the pose; legs are turned outwards from the hip.
     private static Matrix4x4 LimbTurn(List<BoneNode> nodes, Dictionary<string, int> byName, int index, in Matrix4x4 fromParent, ViewerPose pose)
     {
+        if (pose == ViewerPose.AsMade)
+            return Matrix4x4.Identity;
+
         var name = nodes[index].Name;
         var end = name switch
         {
@@ -124,6 +138,50 @@ public static class ViewerTPose
         }
 
         return Matrix4x4.CreateTranslation(-pivot) * Matrix4x4.CreateFromQuaternion(turn) * Matrix4x4.CreateTranslation(pivot);
+    }
+
+    // From the body outwards, as every piece takes the next ones with it.
+    private static readonly (string Bone, string End)[] Limbs =
+        [("j_ude_a_", "j_ude_b_"), ("j_ude_b_", "j_te_"), ("j_te_", "j_naka_a_"), ("j_asi_a_", "j_asi_b_"), ("j_asi_b_", "j_asi_d_")];
+
+    /// <summary>Puts the joints of every arm and leg in one line. The pieces only turn, so the body shape stays on them.</summary>
+    private static void Straighten(ViewerPose pose, Dictionary<string, int> byName, int[] source, int[] parents, bool[] below, Vector3[] positions, Quaternion[] rotations)
+    {
+        foreach (var (sideName, side) in (ReadOnlySpan<(string, float)>)[("l", 1f), ("r", -1f)])
+        {
+            foreach (var (boneName, endName) in Limbs)
+            {
+                if (!byName.TryGetValue(boneName + sideName, out var bone) || !byName.TryGetValue(endName + sideName, out var end))
+                    continue;
+
+                var pivot = positions[bone];
+                var now = positions[end] - pivot;
+                if (now.Length() < 1e-4f)
+                    continue;
+
+                var isLeg = boneName.StartsWith("j_asi", StringComparison.Ordinal);
+                var (sin, cos) = MathF.SinCos((isLeg ? pose.LegDegrees : pose.ArmDegrees) * MathF.PI / 180f);
+                var wanted = isLeg ? new Vector3(side * sin, -cos, 0f) : new Vector3(side * cos, sin, 0f);
+                now = Vector3.Normalize(now);
+                var axis = Vector3.Cross(now, wanted);
+                if (axis.Length() < 1e-6f)
+                    continue;
+
+                var turn = Quaternion.CreateFromAxisAngle(Vector3.Normalize(axis), MathF.Acos(Math.Clamp(Vector3.Dot(now, wanted), -1f, 1f)));
+                Array.Clear(below);
+                below[bone] = true;
+                rotations[bone] = Quaternion.Concatenate(rotations[bone], turn);
+                for (var i = bone + 1; i < below.Length; i++)
+                {
+                    if (source[i] != i || parents[i] < 0 || !below[parents[i]])
+                        continue;
+
+                    below[i] = true;
+                    positions[i] = pivot + Vector3.Transform(positions[i] - pivot, turn);
+                    rotations[i] = Quaternion.Concatenate(rotations[i], turn);
+                }
+            }
+        }
     }
 
     // Mirrors ModelBone.ApplyModelTransform and PropagateChildren, so edits look the same as in the live view.

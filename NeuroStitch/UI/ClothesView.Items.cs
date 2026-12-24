@@ -640,7 +640,7 @@ public sealed partial class ClothesView
             }
         }
 
-        if (NeuroStyle.Button("Save toggles in mod", "savetoggles", NeuroStyle.Selected, WideButton(1)))
+        if (NeuroStyle.Button("Save toggles in mod", "savetoggles", NeuroStyle.Action, WideButton(1)))
         {
             SaveToggles(preset, item, pieces);
         }
@@ -777,7 +777,7 @@ public sealed partial class ClothesView
         {
             NeuroStyle.Note($"The view shows {string.Join(", ", apart.SelectMany(g => view![g]))}. You wear another size in the game.");
             var half = WideButton(2);
-            if (NeuroStyle.Button("Wear this size", "viewtogame", NeuroStyle.Selected, half))
+            if (NeuroStyle.Button("Wear this size", "viewtogame", NeuroStyle.Action, half))
             {
                 foreach (var group in apart)
                     ChangePenumbra(item, () => _live.SetOptions(_sources!, item, group, view![group]));
@@ -922,7 +922,7 @@ public sealed partial class ClothesView
         {
             Im.Item.SetNextWidthFull();
             Im.Input.Text("##newfit"u8, ref _newFit, "Name of a new version..."u8, maxLength: 64);
-            if (NeuroStyle.Button("Save as a new version", "newfit", NeuroStyle.Selected, WideButton(1)))
+            if (NeuroStyle.Button("Save as a new version", "newfit", NeuroStyle.Action, WideButton(1)))
                 SaveNewFit(preset, pieces, fits.Options);
         }
         CtrlHelper.AddHoverText("Adds the clothes as you see them now as one more version.\nThe versions that are in the mod already stay as they are.\n\nChange something first: use a brush, move or hide a part, or tick a toggle.");
@@ -1275,7 +1275,7 @@ public sealed partial class ClothesView
 
     private void DrawOptions(ClothesPreset preset, SculptItem item, ModModels mod)
     {
-        if (Im.Button("Same as in the game##sync"u8, WideButton(1)))
+        if (NeuroStyle.Button("Same as in the game", "sync", NeuroStyle.Choice, WideButton(1)))
             UseGameOptions(preset, item);
         CtrlHelper.AddHoverText("Shows the parts your character wears in the game, as chosen in Penumbra.\nParts you change below are changed in Penumbra too.");
 

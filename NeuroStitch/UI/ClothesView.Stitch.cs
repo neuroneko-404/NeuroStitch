@@ -132,7 +132,7 @@ public sealed partial class ClothesView
         var half = WideButton(2);
         using (Im.Disabled(_mesh == null || _sources == null || _loading || _painting))
         {
-            if (NeuroStyle.Button(_choosing ? "Close list" : OpenClothes.Count > 0 ? "Load another" : "Load a mod", "stitchload", OpenClothes.Count == 0 && !_choosing ? NeuroStyle.Selected : NeuroStyle.Clipboard, half))
+            if (NeuroStyle.Button(_choosing ? "Close list" : OpenClothes.Count > 0 ? "Load another" : "Load a mod", "stitchload", OpenClothes.Count == 0 && !_choosing ? NeuroStyle.Action : NeuroStyle.Clipboard, half))
                 ToggleList();
             CtrlHelper.AddHoverText("Pick a mod to take pieces from. You do not have to wear it.\nOpen as many as you need.");
             Im.Line.Same();
@@ -156,7 +156,7 @@ public sealed partial class ClothesView
         foreach (var preset in OpenClothes)
         {
             using var id = Im.Id.Push(preset.Id.ToString());
-            if (Im.Button("X##away"u8, new Vector2(26f * Im.Style.GlobalScale, 0)))
+            if (NeuroStyle.Button("X", "away", NeuroStyle.Choice, new Vector2(26f * Im.Style.GlobalScale, 0)))
                 Open(preset, false);
             CtrlHelper.AddHoverText("Puts this mod away. Nothing is deleted.");
             Im.Line.Same();
@@ -260,7 +260,7 @@ public sealed partial class ClothesView
 
         using (Im.Disabled(!piece.Item.Places.ContainsKey(piece.Key) || _moving))
         {
-            if (Im.Button("Reset this piece##stitchback"u8, WideButton(1)) && ClothesOf(piece.Item) is { } preset)
+            if (NeuroStyle.Button("Reset this piece", "stitchback", NeuroStyle.Choice, WideButton(1)) && ClothesOf(piece.Item) is { } preset)
             {
                 Remember(piece.Item, piece.Key, piece.Item.Places.GetValueOrDefault(piece.Key));
                 piece.Item.Places.Remove(piece.Key);
@@ -282,7 +282,7 @@ public sealed partial class ClothesView
         CtrlHelper.AddHoverText($"The name of the new mod in Penumbra. It is made from the pieces until you type your own.\nEmpty it to get the made name back.");
         using (Im.Disabled(pieces.Count == 0 || _loadingItems || IsBusy || _moving || _sources == null))
         {
-            if (NeuroStyle.Button(pieces.Count == 0 ? "Tick a piece first" : pieces.Count == 1 ? "Stitch 1 piece into a new mod" : $"Stitch {pieces.Count} pieces into a new mod", "stitch", NeuroStyle.Selected,
+            if (NeuroStyle.Button(pieces.Count == 0 ? "Tick a piece first" : pieces.Count == 1 ? "Stitch 1 piece into a new mod" : $"Stitch {pieces.Count} pieces into a new mod", "stitch", NeuroStyle.Action,
                     WideButton(1) with { Y = NeuroStyle.TallButton }))
                 Stitch(pieces);
         }

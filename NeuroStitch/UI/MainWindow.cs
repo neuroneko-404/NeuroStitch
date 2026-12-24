@@ -1,4 +1,5 @@
 using System.Reflection;
+using Dalamud.Interface;
 using Dalamud.Interface.Utility;
 using LunaWindow = Luna.Window;
 using WindowSizeConstraints = Dalamud.Interface.Windowing.WindowSizeConstraints;
@@ -13,6 +14,7 @@ public sealed class MainWindow : LunaWindow, IDisposable
         Stitch,
         Merge,
         Change,
+        Emotes,
         Undo,
         Settings,
     }
@@ -23,6 +25,7 @@ public sealed class MainWindow : LunaWindow, IDisposable
     private readonly ClothesView _view;
     private readonly MergeView _merge;
     private readonly ChangeView _change;
+    private readonly EmoteView _emotes;
     private readonly UndoView _undo;
     private readonly Dalamud.Plugin.Services.IFramework _framework;
     private Page _page;
@@ -33,10 +36,10 @@ public sealed class MainWindow : LunaWindow, IDisposable
     public static string Version
         => Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? string.Empty;
 
-    public MainWindow(PluginConfiguration configuration, ClothesView view, MergeView merge, ChangeView change, UndoView undo, Dalamud.Plugin.Services.IFramework framework)
+    public MainWindow(PluginConfiguration configuration, ClothesView view, MergeView merge, ChangeView change, EmoteView emotes, UndoView undo, Dalamud.Plugin.Services.IFramework framework)
         : base($"Neuro Stitch {Version}###NeuroStitchMain")
     {
-        (_configuration, _view, _merge, _change, _undo, _framework) = (configuration, view, merge, change, undo, framework);
+        (_configuration, _view, _merge, _change, _emotes, _undo, _framework) = (configuration, view, merge, change, emotes, undo, framework);
         IsOpen = configuration.UISettings.OpenWindowAtStart;
     }
 
@@ -63,25 +66,33 @@ public sealed class MainWindow : LunaWindow, IDisposable
             return;
         }
 
-        DrawPageButton(Page.Edit, "Edit clothes", "Brush, move and hide parts of clothes, and make toggles.");
-        Im.Line.Same();
-        DrawPageButton(Page.Stitch, "Stitch", "Put pieces of different mods together into one new mod.");
-        Im.Line.Same();
-        DrawPageButton(Page.Merge, "Merge mods", "Put a mod and its upscales together into one mod with options for all bodies.");
-        Im.Line.Same();
-        DrawPageButton(Page.Change, "Item & race", "Put a whole mod on another item of the game, or make it work for more races.");
-        Im.Line.Same();
-        DrawPageButton(Page.Undo, "Undo saves", "What Neuro Stitch saved in your mods. Put a mod back to how it was.");
-        Im.Line.Same();
-        DrawPageButton(Page.Settings, "Settings", "Settings of Neuro Stitch.");
         DrawProblem();
-        Im.Separator();
+        var scale = ImGuiHelpers.GlobalScale;
+        var room = Im.ContentRegion.Available;
+        // In a narrow window only the pictures, so the 3D view keeps its room.
+        var tight = room.X < 1050f * scale;
+        var narrow = tight || _configuration.UISettings.SmallMenu;
+        var names = 0f;
+        foreach (var name in (ReadOnlySpan<string>)["Edit clothes", "Merge mods", "Item & race", "Idles & dances", "Undo saves"])
+            names = MathF.Max(names, Im.Font.CalculateSize(name).X);
+        using (var menu = Im.Child.Begin("menu"u8, new Vector2(narrow ? 40f * scale : names + 58f * scale, room.Y), false))
+        {
+            if (menu)
+                DrawMenu(narrow, !tight);
+        }
+
+        Im.Line.Same();
+        using var content = Im.Child.Begin("page"u8, new Vector2(0, room.Y), false);
+        if (!content)
+            return;
+
         switch (_page)
         {
             case Page.Edit: _view.DrawEditPage(); break;
             case Page.Stitch: _view.DrawStitchPage(); break;
             case Page.Merge: _merge.Draw(); break;
             case Page.Change: _change.Draw(); break;
+            case Page.Emotes: _emotes.Draw(); break;
             case Page.Undo: _undo.Draw(); break;
             default: DrawSettings(); break;
         }
@@ -100,13 +111,43 @@ public sealed class MainWindow : LunaWindow, IDisposable
             }
         }
 
-        if (NeuroStyle.Button("Got it", "notesread", NeuroStyle.Selected, new Vector2(MathF.Max(Im.ContentRegion.Available.X, 1f), NeuroStyle.TallButton)))
+        if (NeuroStyle.Button("Got it", "notesread", NeuroStyle.Action, new Vector2(MathF.Max(Im.ContentRegion.Available.X, 1f), NeuroStyle.TallButton)))
             _notes = false;
     }
 
-    /// <summary>All of them fit next to each other, also in a small window.</summary>
-    private static float PageButton
-        => MathF.Max(1f, MathF.Min(130f * ImGuiHelpers.GlobalScale, MathF.Floor((Im.Window.Size.X - 2f * Im.Style.WindowPadding.X - 5f * Im.Style.ItemSpacing.X) / 6f)));
+    private void DrawMenu(bool narrow, bool canChange)
+    {
+        DrawPageButton(Page.Edit, FontAwesomeIcon.PaintBrush, NeuroStyle.Selected, "Edit clothes", "Brush, move and hide parts of clothes, and make toggles.", narrow);
+        DrawPageButton(Page.Stitch, FontAwesomeIcon.Cut, NeuroStyle.Clipboard, "Stitch", "Put pieces of different mods together into one new mod.", narrow);
+        DrawPageButton(Page.Merge, FontAwesomeIcon.LayerGroup, NeuroStyle.Choice, "Merge mods", "Put a mod and its upscales together into one mod with options for all bodies.", narrow);
+        DrawPageButton(Page.Change, FontAwesomeIcon.ExchangeAlt, NeuroStyle.View, "Item & race", "Put a whole mod on another item of the game, or make it work for more races.", narrow);
+        DrawPageButton(Page.Emotes, FontAwesomeIcon.Music, NeuroStyle.Selected, "Idles & dances", "Pick in Penumbra which idle or dance of the game an animation mod plays on.", narrow);
+        DrawPageButton(Page.Undo, FontAwesomeIcon.History, NeuroStyle.Peach, "Undo saves", "What Neuro Stitch saved in your mods. Put a mod back to how it was.", narrow);
+
+        // At the bottom, away from the pages you work in.
+        var bottom = Im.Cursor.Y + Im.ContentRegion.Available.Y - MenuRow - (canChange ? MenuRow + Im.Style.ItemSpacing.Y : 0f);
+        if (bottom > Im.Cursor.Y)
+            Im.Cursor.Y = bottom;
+        DrawPageButton(Page.Settings, FontAwesomeIcon.Cog, new Vector4(0.74f, 0.72f, 0.81f, 1f), "Settings", "Settings of Neuro Stitch.", narrow);
+        if (canChange)
+            DrawMenuSize(narrow);
+    }
+
+    /// <summary>The last row: only the pictures, or the names too. Not in a narrow window, where the names never fit.</summary>
+    private void DrawMenuSize(bool narrow)
+    {
+        var (icon, name, help) = narrow
+            ? (FontAwesomeIcon.AngleDoubleRight, "Show names", "Makes this menu wide again.")
+            : (FontAwesomeIcon.AngleDoubleLeft, "Hide names", "Makes this menu small, so there is more room for the rest.");
+        if (!DrawMenuRow("menusize", icon, new Vector4(0.74f, 0.72f, 0.81f, 1f), name, help, false, narrow))
+            return;
+
+        _configuration.UISettings.SmallMenu = !narrow;
+        _configuration.Save();
+    }
+
+    private static float MenuRow
+        => MathF.Round(Im.Style.FrameHeight * 1.5f);
 
     /// <summary>A bar that tells something went wrong, until it was copied or put away.</summary>
     private static void DrawProblem()
@@ -131,16 +172,35 @@ public sealed class MainWindow : LunaWindow, IDisposable
         CtrlHelper.AddHoverText("Copies what went wrong, so you can paste it in a message.\nFolders and the name of your computer's user are left out. Names of mods can be in it.");
     }
 
-    private void DrawPageButton(Page page, string name, string help)
+    private void DrawPageButton(Page page, FontAwesomeIcon icon, Vector4 color, string name, string help, bool narrow)
     {
-        if (NeuroStyle.Button(name, $"page{page}", _page == page ? NeuroStyle.Selected : NeuroStyle.Choice, new Vector2(PageButton, NeuroStyle.TallButton)))
-        {
-            if (page == Page.Undo && _page != page)
-                _undo.Refresh();
-            _page = page;
-        }
+        if (!DrawMenuRow($"page{page}", icon, color, name, help, _page == page, narrow))
+            return;
 
-        CtrlHelper.AddHoverText(help);
+        if (page == Page.Undo && _page != page)
+            _undo.Refresh();
+        _page = page;
+    }
+
+    private static bool DrawMenuRow(string id, FontAwesomeIcon icon, Vector4 color, string name, string help, bool open, bool narrow)
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        var start = Im.Cursor.ScreenPosition;
+        var size = new Vector2(MathF.Max(1f, Im.ContentRegion.Available.X), MenuRow);
+        var clicked = Im.InvisibleButton($"###{id}", size);
+        var hovered = Im.Item.Hovered();
+        CtrlHelper.AddHoverText(narrow ? $"{name}\n{help}" : help);
+        var dl = Im.Window.DrawList;
+        Rgba32 Paint(Vector4 c, float alpha)
+            => new((byte)(c.X * 255), (byte)(c.Y * 255), (byte)(c.Z * 255), (byte)(alpha * 255));
+        if (open || hovered)
+            dl.Shape.RectangleFilled(start, start + size, open ? new Rgba32(0, 0, 0, 90) : Paint(Vector4.One, 0.06f), 6f * scale);
+        if (open)
+            dl.Shape.RectangleFilled(start + new Vector2(0f, 6f * scale), start + new Vector2(3f * scale, size.Y - 6f * scale), Paint(color, 1f), 2f * scale);
+        NeuroStyle.Icon(icon, start + new Vector2(narrow ? size.X * 0.5f : 22f * scale, size.Y * 0.5f), color);
+        if (!narrow)
+            dl.Text(start + new Vector2(42f * scale, MathF.Round((size.Y - Im.Style.TextHeight) * 0.5f)), Paint(open ? NeuroStyle.Bright : new Vector4(0.74f, 0.72f, 0.81f, 1f), 1f), name);
+        return clicked;
     }
 
     private void DrawSettings()
@@ -165,15 +225,11 @@ public sealed class MainWindow : LunaWindow, IDisposable
 
     private void Setting(string name, string explanation, bool on, Action<bool> set)
     {
-        if (CtrlHelper.Checkbox(name, ref on))
+        if (NeuroStyle.Switch(name, explanation, ref on))
         {
             set(on);
             _configuration.Save();
         }
-
-        using (Im.Indent())
-            NeuroStyle.Note(explanation);
-        Im.Line.Spacing();
     }
 
     public void OpenSettings()

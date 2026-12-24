@@ -47,16 +47,27 @@ public sealed partial class ClothesView : IDisposable
     ];
 
     /// <summary>A brush: its picture with the name below it.</summary>
-    private static bool ToolTile(string name, FontAwesomeIcon icon, bool selected, Vector2 size)
+    private static bool ToolTile(string name, FontAwesomeIcon icon, bool selected, Vector2 size, Vector4 color)
     {
         var clicked = NeuroStyle.Button(string.Empty, $"tool{name}", selected ? NeuroStyle.Selected : NeuroStyle.Choice, size);
         var (min, max) = (Im.Item.Bounds.Minimum, Im.Item.Bounds.Maximum);
         var middle = (min.X + max.X) * 0.5f;
-        NeuroStyle.Icon(icon, new Vector2(middle, min.Y + size.Y * 0.32f));
+        NeuroStyle.Icon(icon, new Vector2(middle, min.Y + size.Y * 0.32f), selected ? NeuroStyle.Selected : color);
         var text = Im.Font.CalculateSize(name);
-        Im.Window.DrawList.Text(new Vector2(middle - text.X * 0.5f, max.Y - text.Y - 4f * ImGuiHelpers.GlobalScale), new Rgba32(26, 20, 38, (byte)(255 * Im.Style.Alpha)), $"{name}");
+        var on = NeuroStyle.TextOn(selected ? NeuroStyle.Selected : NeuroStyle.Choice);
+        Im.Window.DrawList.Text(new Vector2(middle - text.X * 0.5f, max.Y - text.Y - 4f * ImGuiHelpers.GlobalScale), new Rgba32((byte)(on.X * 255), (byte)(on.Y * 255), (byte)(on.Z * 255), (byte)(255 * Im.Style.Alpha)), $"{name}");
         return clicked;
     }
+
+    /// <summary>Every group of brushes has pictures of its own color.</summary>
+    private static Vector4 ColorOf(SculptTool first)
+        => first switch
+        {
+            SculptTool.Protect => NeuroStyle.Peach,
+            SculptTool.Move => NeuroStyle.Clipboard,
+            SculptTool.PullOut => NeuroStyle.Choice,
+            _ => NeuroStyle.View,
+        };
 
     private static bool MovesByDistance(SculptTool tool)
         => tool is SculptTool.PullOut or SculptTool.PushIn or SculptTool.Puff or SculptTool.Crease;
@@ -242,7 +253,7 @@ public sealed partial class ClothesView : IDisposable
         CtrlHelper.Checkbox("I made a backup, and I know this is experimental", ref _madeBackup);
         using (Im.Disabled(!_madeBackup))
         {
-            if (NeuroStyle.Button("Open Neuro Stitch", "acceptWarning", NeuroStyle.Selected, new Vector2(220f * ImGuiHelpers.GlobalScale, NeuroStyle.TallButton)))
+            if (NeuroStyle.Button("Open Neuro Stitch", "acceptWarning", NeuroStyle.Action, new Vector2(220f * ImGuiHelpers.GlobalScale, NeuroStyle.TallButton)))
             {
                 Settings.WarningAccepted = true;
                 _configuration.Save();
@@ -274,7 +285,7 @@ public sealed partial class ClothesView : IDisposable
 
                 if (count++ % 3 != 0)
                     Im.Line.Same();
-                if (ToolTile(name, icon, tool == _tool, tile) && !_painting)
+                if (ToolTile(name, icon, tool == _tool, tile, ColorOf(tools[0].Tool)) && !_painting)
                     _tool = tool;
                 CtrlHelper.AddHoverText(whole ? $"{name} what you picked, with the arrows in the corner of the view." : help);
             }
@@ -320,11 +331,11 @@ public sealed partial class ClothesView : IDisposable
     {
         using var busy = Im.Disabled(_loading || _painting || Target == null);
         Im.Line.Same();
-        if (ToolTile("Swap", FontAwesomeIcon.ExchangeAlt, false, tile))
+        if (ToolTile("Swap", FontAwesomeIcon.ExchangeAlt, false, tile, NeuroStyle.Peach))
             Target?.SwapProtected();
         CtrlHelper.AddHoverText("Protects everything of this piece that is not protected now, and lets the rest go.\nHandy to change only one small area: paint that area, then press this.");
         Im.Line.Same();
-        if (ToolTile("Clear", FontAwesomeIcon.Times, false, tile))
+        if (ToolTile("Clear", FontAwesomeIcon.Times, false, tile, NeuroStyle.Peach))
             Target?.ProtectNothing();
         CtrlHelper.AddHoverText("Protects nothing any more. What you changed stays as it is.");
     }
@@ -367,7 +378,7 @@ public sealed partial class ClothesView : IDisposable
 
         using (Im.Disabled(target is not { IsChanged: true } || _loading || _painting))
         {
-            if (Im.Button("Reset this piece##clear"u8, WideButton(1)) && target!.Clear())
+            if (NeuroStyle.Button("Reset this piece", "clear", NeuroStyle.Choice, WideButton(1)) && target!.Clear())
                 SaveShape();
         }
         CtrlHelper.AddHoverText("Removes what you did to this piece with the brushes and by moving parts, as far as it is not saved in the mod.\nPressed it by accident? Use Undo.");
@@ -581,7 +592,7 @@ public sealed partial class ClothesView : IDisposable
         var scale = ImGuiHelpers.GlobalScale;
         DrawUndo();
         if (NeuroStyle.Button("Front", "front", NeuroStyle.View, Vector2.Zero))
-            (_yaw, _pitch) = (0f, 0.1f);
+            (_yaw, _pitch) = (0f, _viewPose == ViewerPose.Vitruvian ? 0f : 0.1f);
         Im.Line.Same();
         if (NeuroStyle.Button("Side", "side", NeuroStyle.View, Vector2.Zero))
             (_yaw, _pitch) = (MathF.PI * 0.5f, 0.1f);
@@ -597,6 +608,12 @@ public sealed partial class ClothesView : IDisposable
             Im.Popup.Open("##stillpose"u8);
         CtrlHelper.AddHoverText("Shows your character standing still in another pose, such as a T-pose or the two poses of the Vitruvian Man.\nOnly this view changes: the clothes stay as they are.\nBrushes work in the pose as made, so pick that one again to brush.");
         DrawStillPoseMenu();
+        Im.Line.Same();
+        if (BodyGuide.RulerButton(Settings.ShowRuler, 0f))
+        {
+            Settings.ShowRuler = !Settings.ShowRuler;
+            _configuration.Save();
+        }
         DrawPartsMenu();
 
         var available = Im.ContentRegion.Available;
@@ -633,13 +650,12 @@ public sealed partial class ClothesView : IDisposable
                 }
             }
 
-            NeuroStyle.QuietPlaceTip(min);
         }
 
         if (_message.Length > 0)
             Im.TextWrapped(_message);
         else
-            Im.Text(_pieces.Count == 0 ? _loadingItems ? "Loading..." : "Start here: pick a mod in the list on the left."
+            Im.Text(_mesh != null && FrameNow(_mesh) is { } circle ? circle.Hint : _pieces.Count == 0 ? _loadingItems ? "Loading..." : "Start here: pick a mod in the list on the left."
                 : MovesWhole ? $"Drag in the corner to move the {_piece!.Label}. Hold Shift for small steps."
                 : _stitchPage ? "Point at a piece in the list and it lights up here."
                 : _hiding ? "Click a part of the clothes to hide it."
@@ -796,15 +812,28 @@ public sealed partial class ClothesView : IDisposable
             brush = null;
         UpdateItems();
         AskPicture(mesh, width, height, size, brush, ToViewer());
+        // The same way as the picture is drawn.
+        var onScreen = MeshViewMatrix(_center, _yaw, _pitch) * Matrix4x4.CreateScale(_scale, -_scale, _scale) * Matrix4x4.CreateTranslation(size.X * 0.5f + _pan.X, size.Y * 0.5f + _pan.Y, 0f);
+        Vector2 Project(Vector3 point)
+        {
+            var there = Vector3.Transform(point, onScreen);
+            return min + new Vector2(there.X, there.Y);
+        }
+
+        if (FrameNow(mesh) is { } circle)
+            BodyGuide.DrawFrame(circle, Project);
         if (_canvas.Image is { } image)
             Im.Window.DrawList.Image(image.Id, min, min + new Vector2(_canvas.Rasterizer.Width, _canvas.Rasterizer.Height) / _canvas.Detail);
+
+        if (Settings.ShowRuler)
+            _guide.DrawRuler(mesh, StillNow(), min, max, Project, _scale, _live.OwnSize, _pitch, mouse, hovered && !_turning && !_painting && !overGizmo);
 
         if (gizmo)
             _gizmo.Draw(mouse, hovered, true);
         if (hit != null && !_turning && !overGizmo && !_gizmo.IsDragging && !_partMode && _shaping && _piece != null)
             Im.Window.DrawList.Shape.Circle(mouse, MathF.Max(3f, Settings.BrushSize * 0.001f * _scale), new Rgba32(245, 184, 217, 220), 1.5f * ImGuiHelpers.GlobalScale);
         if (brush != null && !MovesWhole)
-            DrawBrushLegend(min, height);
+            DrawBrushLegend(min + (Settings.ShowRuler ? new Vector2(BodyGuide.RulerWidth, -BodyGuide.RulerHeight) : Vector2.Zero), height);
     }
 
     // Away from the blue of what is changed, so the two cannot be mixed up.
@@ -880,6 +909,7 @@ public sealed partial class ClothesView : IDisposable
     private ViewerPose? _viewPose;
     private StillPose? _still;
     private readonly List<BoneNode> _poseNodes = new();
+    private static readonly Dictionary<string, ViewerBoneEdit> NoBoneEdits = new();
 
     /// <summary>Main thread: the still pose to show now, or null to show the pose the models were made in.</summary>
     private StillPose? StillNow()
@@ -890,6 +920,12 @@ public sealed partial class ClothesView : IDisposable
             _still = _live.ReadSkeleton(_poseNodes) ? StillPose.Of(_poseNodes, _viewPose) : null;
         return _still;
     }
+
+    private readonly SculptGuide _guide = new();
+
+    /// <summary>The circle and square to show now, or null.</summary>
+    private VitruvianFrame? FrameNow(SculptMesh mesh)
+        => _viewPose == ViewerPose.Vitruvian && Settings.ShowPerfectFrame ? _guide.Frame(mesh, StillNow(), _poseNodes, NoBoneEdits) : null;
 
     private void DrawStillPoseMenu()
     {
@@ -906,6 +942,25 @@ public sealed partial class ClothesView : IDisposable
                 _viewPose = pose;
             CtrlHelper.AddHoverText(pose.Help);
         }
+
+        if (Im.Selectable("Vitruvian Man"u8, _viewPose == ViewerPose.Vitruvian))
+        {
+            // Straight from the front, or the circle would not be round.
+            (_viewPose, _yaw, _pitch) = (ViewerPose.Vitruvian, 0f, 0f);
+            Recenter();
+        }
+        CtrlHelper.AddHoverText(ViewerPose.Vitruvian.Help);
+
+        using (Im.Disabled(_viewPose != ViewerPose.Vitruvian))
+        {
+            var shown = Settings.ShowPerfectFrame;
+            if (CtrlHelper.Checkbox("Circle and square", ref shown))
+            {
+                Settings.ShowPerfectFrame = shown;
+                _configuration.Save();
+            }
+        }
+        CtrlHelper.AddHoverText("Untick this to hide them and keep the pose.");
     }
 
     /// <summary>How far above the skin the Shrinkwrap brush lays the clothes, in meters.</summary>
@@ -1031,6 +1086,13 @@ public sealed partial class ClothesView : IDisposable
 
             low = Vector3.Min(low, mesh.Base[v]);
             high = Vector3.Max(high, mesh.Base[v]);
+        }
+
+        if (FrameNow(mesh) is { } circle)
+        {
+            var around = new Vector3(circle.Radius, circle.Radius, 0f);
+            low = Vector3.Min(circle.CircleMiddle - around, circle.SquareLow);
+            high = Vector3.Max(circle.CircleMiddle + around, circle.SquareLow + new Vector3(circle.Side, circle.Side, 0f));
         }
 
         if (low.X > high.X)

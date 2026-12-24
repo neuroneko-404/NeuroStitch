@@ -19,6 +19,7 @@ Open it in the game with `/neurostitch`. You need [Penumbra](https://github.com/
 - Move, turn or resize parts, like a bow or one ear
 - Hide parts and make toggles for them
 - Put a whole mod on a free item, or make it work for more races
+- Put an idle or dance on any other one, and pick which in Penumbra
 - Undo what you saved in a mod
 - Stitch pieces of different mods, or merge whole mods and upscales, into one new mod
 - Sew several pieces onto one item, so your other slots stay free
@@ -28,8 +29,9 @@ Open it in the game with `/neurostitch`. You need [Penumbra](https://github.com/
 - Click a dot on your character in 3D and move, rotate or scale it
 - Shape your body, face, ears, tail and hair with brushes
 - See your template on your body while you sculpt
-- One preset for your whole look, also per character when you log in
-- Import whole poses, and copy your Customize+ profiles
+- One preset for your whole look, shown before you put it on, also per character when you log in
+- Measure your body with a ruler, or with the circle and square of the Vitruvian Man
+- Import whole poses, and keep your templates and profiles the same as in Customize+
 
 ### How is Neuro Bone Editor different from Customize+?
 Customize+ changes bones with a list of numbers. Neuro Bone Editor is built on it and adds a 3D view you can click and drag in, brushes that change the shape of the model itself, and presets that link with your other plugins.
