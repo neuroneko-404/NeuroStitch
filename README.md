@@ -1,7 +1,7 @@
 <img src="Data/icon.png" alt="Neuro Stitch" width="128" />
 
 # Neuro Stitch
-A Dalamud plugin for Final Fantasy XIV to change clothes from your mods by hand and stitch mods together, in a 3D view. This is an early build.
+A Dalamud plugin for Final Fantasy XIV to change clothes from your mods by hand and stitch mods together, in a 3D view.
 
 Made by OnlyCats. Parts of this plugin were written with the help of AI.
 
