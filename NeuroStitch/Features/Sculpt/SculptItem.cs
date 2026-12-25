@@ -125,7 +125,10 @@ public sealed class SculptPiece
         }
 
         for (var v = 0; v < Spots.Length; v++)
-            Skin[Spots[v]] = part.IsSkin[v];
+            Skin[Spots[v]] |= part.IsSkin[v];
+        // The body is for NeuroSculpt. Ears and tails are skin too, but those are what is worked on here.
+        if (Replaces == SculptGroup.None)
+            Shape.Locked = Skin;
         if (shape.Length > 0)
             Shape.Load(SculptField.Unpack(shape));
 

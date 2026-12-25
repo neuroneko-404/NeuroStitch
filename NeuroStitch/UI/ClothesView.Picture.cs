@@ -225,7 +225,7 @@ public sealed partial class ClothesView
     private bool _askedFine;
 
     /// <summary>Asks for a new picture if anything in the view changed. While brushing it is a bit coarser, so it keeps up.</summary>
-    private void AskPicture(SculptMesh mesh, int width, int height, Vector2 size, Vector3? brush, Vector3 toViewer)
+    private void AskPicture(SculptMesh mesh, int width, int height, Vector2 size, Vector3? brush, Vector3 toViewer, Vector3 brushFrom)
     {
         var detail = _painting ? StrokeDetail : 1f;
         (width, height) = (Math.Max(1, (int)MathF.Ceiling(width * detail)), Math.Max(1, (int)MathF.Ceiling(height * detail)));
@@ -272,7 +272,7 @@ public sealed partial class ClothesView
             * Matrix4x4.CreateScale(_scale, -_scale, _scale)
             * Matrix4x4.CreateTranslation(size.X * 0.5f + _pan.X, size.Y * 0.5f + _pan.Y, 0f)
             * Matrix4x4.CreateScale(detail);
-        var scene = MakeScene(mesh, target, width, height, detail, view, brush, toViewer, still);
+        var scene = MakeScene(mesh, target, width, height, detail, view, brush, toViewer, brushFrom, still);
         var canvas = _nextCanvas;
         // A stroke has to keep up with the mouse. When nothing moved since the last picture, there is time for a fine one.
         // Real colors have a quicker way that looks nearly the same, and get a little softer if that is still too slow.
@@ -284,7 +284,7 @@ public sealed partial class ClothesView
     }
 
     /// <summary>Copies everything the picture needs. The drawing is in the background, while the brushes go on with the real one.</summary>
-    private Scene MakeScene(SculptMesh mesh, SculptMesh target, int width, int height, float detail, Matrix4x4 view, Vector3? brush, Vector3 toViewer, StillPose? still)
+    private Scene MakeScene(SculptMesh mesh, SculptMesh target, int width, int height, float detail, Matrix4x4 view, Vector3? brush, Vector3 toViewer, Vector3 brushFrom, StillPose? still)
     {
         // Copies of clothes that are gone are not needed any more.
         var used = _pieces.Cast<object>().Concat(_pieces.Select(p => p.Shape)).ToHashSet();
@@ -330,7 +330,7 @@ public sealed partial class ClothesView
             Target = target,
             TargetPlaces = brush == null ? null : skin ? body : CopyOf(target).Take(target),
             Brush = brush,
-            BrushFacing = _tool == SculptTool.Grab || UsesGizmo ? null : skin ? toViewer : Vector3.Normalize(_piece!.Place.Back(toViewer)),
+            BrushFacing = _tool == SculptTool.Grab || UsesGizmo ? null : skin ? brushFrom : Vector3.Normalize(_piece!.Place.Back(brushFrom)),
             Radius = Settings.BrushSize * 0.001f,
             Protecting = _tool == SculptTool.Protect,
             Mirror = Settings.Mirror,

@@ -33,6 +33,20 @@ public static class BodyGuide
         return clicked;
     }
 
+    /// <summary>The button with the list of poses. It is as high as the other buttons in its row.</summary>
+    /// <param name="name">The pose that is shown now.</param>
+    /// <param name="isPicked">Whether it is another one than at the start.</param>
+    /// <returns>Whether it was clicked.</returns>
+    public static bool PoseButton(string name, bool isPicked, float height, string help)
+    {
+        var color = isPicked ? NeuroStyle.Selected : NeuroStyle.View;
+        var clicked = NeuroStyle.Button(string.Empty, "pose", color, new Vector2(30f * ImGuiHelpers.GlobalScale, height));
+        var bounds = Im.Item.Bounds;
+        NeuroStyle.Icon(FontAwesomeIcon.Child, (bounds.Minimum + bounds.Maximum) * 0.5f, color);
+        CtrlHelper.AddHoverText($"Pose: {name}\n{help}");
+        return clicked;
+    }
+
     // The boxes that can be behind a body, in the order the button goes through them.
     private static readonly (int Studio, string Name)[] Studios = [(0, "Dark"), (5, "Grey gradient"), (6, "Purple night"), (7, "Cotton candy")];
 

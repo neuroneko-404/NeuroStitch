@@ -588,9 +588,9 @@ public sealed partial class ClothesView : IDisposable
             Recenter();
         CtrlHelper.AddHoverText("Lost your character? This puts it back in the middle of the view.");
         Im.Line.Same();
-        if (NeuroStyle.Button(_viewPose == null ? "Pose: as made" : $"Pose: {_viewPose.Name}", "stillpose", _viewPose != null ? NeuroStyle.Selected : NeuroStyle.View, Vector2.Zero))
+        if (BodyGuide.PoseButton(_viewPose?.Name ?? "As made", _viewPose != null, 0f,
+                "Shows your character standing still in another pose, such as a T-pose or the two poses of the Vitruvian Man.\nOnly this view changes: the clothes stay as they are.\nBrushes work in every pose. Move, Rotate and Scale need the pose as made."))
             Im.Popup.Open("##stillpose"u8);
-        CtrlHelper.AddHoverText("Shows your character standing still in another pose, such as a T-pose or the two poses of the Vitruvian Man.\nOnly this view changes: the clothes stay as they are.\nBrushes work in the pose as made, so pick that one again to brush.");
         DrawStillPoseMenu();
         Im.Line.Same();
         if (BodyGuide.RulerButton(Settings.ShowRuler, 0f))
@@ -744,24 +744,25 @@ public sealed partial class ClothesView : IDisposable
         // Where the mouse touches the skin, taken from the last picture.
         var place = (mouse - min) * _canvas.Detail;
         var toViewer = ToViewer();
+        // The same for the part under the mouse, which can be turned by the pose.
+        var brushFrom = toViewer;
         Vector3? hit = null;
         var clickable = false;
         // How much larger your shape makes the spot under the mouse, for the circle of the brush.
         var zoom = 1f;
         if ((hovered || _painting) && _canvas.Image != null && Matrix4x4.Invert(_canvas.View, out var back))
         {
-            // In a still pose the picture does not match the shape that is brushed, so the mouse only turns the view.
-            if (_viewPose == null && _canvas.Rasterizer.DepthAt((int)place.X, (int)place.Y) is { } depth)
+            if (_canvas.Rasterizer.DepthAt((int)place.X, (int)place.Y) is { } depth)
                 hit = Vector3.Transform(new Vector3(place, depth), back);
 
-            // With your body shape on the picture, go back to the spot without it.
+            // With a still pose or your body shape on the picture, go back to the spot without it.
             var hereBack = Matrix4x4.Identity;
             if (hit is { } shown && _canvas.Still is { } onPicture)
             {
                 hit = Unshape(onPicture, shown, toViewer, out hereBack);
                 if (hit != null)
                 {
-                    toViewer = Vector3.Normalize(Vector3.TransformNormal(toViewer, hereBack));
+                    brushFrom = toViewer = Vector3.Normalize(Vector3.TransformNormal(toViewer, hereBack));
                     zoom = Math.Clamp(1f / MathF.Cbrt(MathF.Abs(hereBack.GetDeterminant())), 0.05f, 20f);
                 }
             }
@@ -819,7 +820,7 @@ public sealed partial class ClothesView : IDisposable
             brush = null;
         UpdateItems();
         UpdateColors(mesh);
-        AskPicture(mesh, width, height, size, brush, ToViewer());
+        AskPicture(mesh, width, height, size, brush, ToViewer(), brushFrom);
         // The same way as the picture is drawn.
         var onScreen = MeshViewMatrix(_center, _yaw, _pitch) * Matrix4x4.CreateScale(_scale, -_scale, _scale) * Matrix4x4.CreateTranslation(size.X * 0.5f + _pan.X, size.Y * 0.5f + _pan.Y, 0f);
         Vector2 Project(Vector3 point)
@@ -838,6 +839,8 @@ public sealed partial class ClothesView : IDisposable
 
         if (gizmo)
             _gizmo.Draw(mouse, hovered, true);
+        else if (UsesGizmo && CanMove && _viewPose != null)
+            Im.Window.DrawList.Text(min + new Vector2(12f * ImGuiHelpers.GlobalScale + (Settings.ShowRuler ? BodyGuide.RulerWidth : 0f), 12f * ImGuiHelpers.GlobalScale), new Rgba32(225, 222, 235, 255), $"For Move, Rotate and Scale, set Pose to: As made");
         if (hit != null && !_turning && !overGizmo && !_gizmo.IsDragging && !_partMode && _shaping && _piece != null)
             Im.Window.DrawList.Shape.Circle(mouse, MathF.Max(3f, Settings.BrushSize * 0.001f * _scale * zoom), new Rgba32(245, 184, 217, 220), 1.5f * ImGuiHelpers.GlobalScale);
         if (brush != null && !MovesWhole)
@@ -986,7 +989,7 @@ public sealed partial class ClothesView : IDisposable
     private Matrix4x4 _strokeBack = Matrix4x4.Identity;
 
     /// <summary>
-    /// A spot seen on the picture with your body shape on it, taken back to where it is without. Null if no piece is there.
+    /// A spot seen on the picture in a still pose or with your body shape on it, taken back to where it is without. Null if no piece is there.
     /// </summary>
     private Vector3? Unshape(StillPose still, Vector3 seen, Vector3 toViewer, out Matrix4x4 back)
     {
@@ -1028,9 +1031,9 @@ public sealed partial class ClothesView : IDisposable
         if (!menu)
             return;
 
-        if (Im.Selectable("As made: for brushing"u8, _viewPose == null))
+        if (Im.Selectable("As made"u8, _viewPose == null))
             _viewPose = null;
-        CtrlHelper.AddHoverText("The pose the models were made in. Brushes work in this pose.");
+        CtrlHelper.AddHoverText("The pose the models were made in. Move, Rotate and Scale only work in this one.");
         foreach (var pose in ViewerPose.All)
         {
             if (Im.Selectable(pose.Name, pose == _viewPose))

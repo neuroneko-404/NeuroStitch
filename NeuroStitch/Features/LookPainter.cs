@@ -207,6 +207,9 @@ public sealed partial class LookPainter(Func<string, byte[]?> read, ushort race,
         return new Paint(width, height, (u, v) => mix(diffuse?.At(u, v) ?? Vector4.One, normal?.At(u, v) ?? new Vector4(0.5f, 0.5f, 1f, 1f), mask?.At(u, v) ?? new Vector4(0.3f, 0.6f, 1f, 1f))) { IsSkin = isSkin };
     }
 
+    /// <summary>How bright cloth is next to skin of the same color.</summary>
+    private const float ClothLight = 0.74f;
+
     /// <summary>In the textures of the game green goes up, and the places of a texture count down.</summary>
     private static Vector2 BumpOf(Vector4 normal)
         => new(normal.X * 2f - 1f, 1f - normal.Y * 2f);
@@ -332,6 +335,8 @@ public sealed partial class LookPainter(Func<string, byte[]?> read, ushort race,
                 color *= new Vector3(d.X, d.Y, d.Z);
             }
 
+            // The game shows cloth darker than skin of the same color. Measured on screenshots of white and black clothes; metal keeps its color.
+            color *= ClothLight + (1f - ClothLight) * (a.Metal + (b.Metal - a.Metal) * blend);
             // Blue of the mask is shadow in the folds.
             if (mask != null)
                 color *= MathF.Sqrt(m.Z);

@@ -196,6 +196,12 @@ public sealed class SculptMesh
         _baseNormals = (Vector3[])_normals.Clone();
     }
 
+    /// <summary>Spots no tool may move, such as the skin that clothes bring along. Null if all may move.</summary>
+    public bool[]? Locked { get; set; }
+
+    private bool IsLocked(int spot)
+        => Locked is { } locked && locked[spot];
+
     public IReadOnlyList<Vector3> Current
         => _current;
 
@@ -563,7 +569,7 @@ public sealed class SculptMesh
         {
             weights[v] = 0f;
             var distance = Vector3.DistanceSquared(places[v], center);
-            if (distance >= square || _hidden[v] || (Groups[v] & groups) == 0)
+            if (distance >= square || _hidden[v] || IsLocked(v) || (Groups[v] & groups) == 0)
                 continue;
 
             float weight;
@@ -734,7 +740,7 @@ public sealed class SculptMesh
         var (low, high) = (new Vector3(float.MaxValue), new Vector3(float.MinValue));
         for (var v = 0; v < _weights.Length; v++)
         {
-            _weights[v] = spots[v] ? 1f - _safe[v] : 0f;
+            _weights[v] = spots[v] && !IsLocked(v) ? 1f - _safe[v] : 0f;
             if (spots[v])
                 (low, high) = (Vector3.Min(low, _current[v]), Vector3.Max(high, _current[v]));
         }
@@ -895,7 +901,7 @@ public sealed class SculptMesh
         BeginStroke();
         for (var v = 0; v < _offsets.Length; v++)
         {
-            if (target(_current[v]) is not { } goal)
+            if (IsLocked(v) || target(_current[v]) is not { } goal)
                 continue;
 
             _offsets[v] = Limit(_offsets[v], _offsets[v] + goal - _current[v], limit);
