@@ -822,8 +822,8 @@ public sealed partial class ClothesView : IDisposable
     }
 
     // Away from the blue of what is changed, so the two cannot be mixed up.
-    private static readonly Vector3 LeastColor = new(1f, 0.93f, 0.45f);
-    private static readonly Vector3 MiddleColor = new(1f, 0.62f, 0.35f);
+    private static readonly Vector3 LeastColor = new(0.35f, 0.65f, 1f);
+    private static readonly Vector3 MiddleColor = new(0.70f, 0.45f, 0.95f);
     private static readonly Vector3 MostColor = new(1f, 0.15f, 0.55f);
 
     /// <param name="strength">How much the brush moves this spot, from 0 to 1.</param>
