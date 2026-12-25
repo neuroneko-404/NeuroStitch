@@ -198,7 +198,7 @@ public sealed class PosedPicture<TMarks>(string name) : IDisposable where TMarks
         // Those are for grey models. With real colors everywhere they are not looked at.
         Parallel.ForEach(parts, part =>
         {
-            if (scene.Look > 0 || part.Paints == null || part.Normals.Length != part.Positions.Length || Array.IndexOf(part.Paints, null) >= 0)
+            if (scene.Look > 0 || part.Paints is not { } paints || part.Normals.Length != part.Positions.Length || Array.IndexOf(paints, null) >= 0)
                 part.UpdateShades();
         });
         _seams.Join(parts);

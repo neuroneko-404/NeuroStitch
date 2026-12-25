@@ -506,7 +506,7 @@ public sealed partial class ClothesView
         Set(0, Math.Min(1, count));
         Parallel.For(0, (count + 4095) / 4096, block => Set(block * 4096, Math.Min(count, (block + 1) * 4096)));
         // For what has no colors, such as when a file of the mod is missing.
-        if (Array.IndexOf(model.Paints!, null) >= 0)
+        if (model.Paints is not { } paints || Array.IndexOf(paints, null) >= 0)
             model.UpdateShades();
         while (_looks.Count < _drawn.Count)
             _looks.Add(null);

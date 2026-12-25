@@ -41,9 +41,13 @@ public sealed class ViewerSeams
         var spots = new Dictionary<(int, int, int), List<(ViewerModelPart Part, int Corner)>>();
         foreach (var part in parts)
         {
+            // Taken away in the meantime.
+            if (part.Paints is not { } paints)
+                continue;
+
             for (var v = 0; v < part.Positions.Length; v++)
             {
-                if (part.Paints![v] is not { IsSkin: true })
+                if (paints[v] is not { IsSkin: true })
                     continue;
 
                 var at = part.Positions[v] / Close;

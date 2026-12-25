@@ -187,10 +187,18 @@ public sealed class MainWindow : LunaWindow, IDisposable
         if (!DrawMenuRow($"page{page}", icon, color, name, help, _page == page, narrow, NeuroNews.HasDot(_configuration, page)))
             return;
 
+        if (page != _page)
+            TurnTo(page);
+    }
+
+    /// <summary>Every way to another page goes through here: the menu and the commands.</summary>
+    private void TurnTo(Page page)
+    {
         // The other pages do not need these models.
         if (_page == Page.Emotes && page != _page)
             _motion.Clear();
-        if (page == Page.Undo && _page != page)
+        // Something can have been saved since the last time.
+        if (page == Page.Undo)
             _undo.Refresh();
         _page = page;
     }
@@ -285,7 +293,10 @@ public sealed class MainWindow : LunaWindow, IDisposable
         => OpenPage(Page.Settings);
 
     public void OpenPage(Page page)
-        => (IsOpen, _page) = (true, page);
+    {
+        IsOpen = true;
+        TurnTo(page);
+    }
 
     /// <summary>Only opening the window starts blank. Going to another tab and back keeps everything.</summary>
     public override void OnOpen()

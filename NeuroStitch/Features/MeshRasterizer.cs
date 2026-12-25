@@ -21,6 +21,9 @@ public sealed class MeshRasterizer
     // Which triangle is at every dot, for a quick picture: the number of its mesh and its own. 0 for none, or one that has its color already.
     private uint[] _owners = Array.Empty<uint>();
 
+    // The colors of every mesh as they were at the start of the picture. They can be taken away or replaced while it is drawn.
+    private Paint?[]?[] _paints = [];
+
     // How many dots are drawn next to each other for every pixel, and the size of the picture in those dots.
     private int _fine = 1;
 
@@ -91,6 +94,7 @@ public sealed class MeshRasterizer
         var workers = Math.Clamp(Environment.ProcessorCount / 2, 1, fine ? 14 : 8);
         var strips = Math.Clamp(Height / (fine ? 16 : 32), 1, workers * 5);
         FindRows(meshes, strips);
+        _paints = parts?.Select(p => p?.Paints).ToArray() ?? [];
         Parallel.For(0, strips, new ParallelOptions { MaxDegreeOfParallelism = workers }, strip =>
         {
             var top = Height * strip / strips * _fine;
@@ -114,7 +118,7 @@ public sealed class MeshRasterizer
                 var (thin, places) = (facets ? null : part?.SeeThrough, part?.Texture);
                 // Strands of fur stand every way, also sideways to the view. Full light and shadow would turn short fur into dark speckles.
                 var fur = part?.Kind is "Ear" or "Tail";
-                var paints = !facets && part?.Paints is { } all && all.Length == corners.Length && part.Facing.Length == corners.Length ? all : null;
+                var paints = !facets && part != null && _paints[m] is { } all && all.Length == corners.Length && part.Facing.Length == corners.Length ? all : null;
                 var shades = !facets && part != null && part.Shades.Length == corners.Length ? part.Shades : null;
                 for (var n = from; n < to; n++)
                 {
@@ -510,7 +514,7 @@ public sealed class MeshRasterizer
             var ((corners, indices), part) = (meshes[mesh], parts[mesh]!);
             var (a, b, c) = (indices[start], indices[start + 1], indices[start + 2]);
             return new Surface(corners[a] * _dots, corners[b] * _dots, corners[c] * _dots, (part.Texture[a], part.Texture[b], part.Texture[c]),
-                (part.Facing[a], part.Facing[b], part.Facing[c]), part.Paints![a]!, MarkOf(part, a, b, c, tints?[mesh] ?? default), _fine * _fine * 0.6f);
+                (part.Facing[a], part.Facing[b], part.Facing[c]), _paints[mesh]![a]!, MarkOf(part, a, b, c, tints?[mesh] ?? default), _fine * _fine * 0.6f);
         }
     }
 
