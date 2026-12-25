@@ -6,7 +6,19 @@ namespace NeuroStitch.UI;
 
 public sealed class WindowManager : IDisposable
 {
-    private const string Command = "/neurostitch";
+    private static readonly string[] Commands = ["/neurostitch", "/nst"];
+
+    /// <summary>What can be typed behind the command to open a page.</summary>
+    private static readonly (string Word, MainWindow.Page Page)[] Pages =
+    [
+        ("edit", MainWindow.Page.Edit),
+        ("stitch", MainWindow.Page.Stitch),
+        ("merge", MainWindow.Page.Merge),
+        ("item", MainWindow.Page.Change),
+        ("idles", MainWindow.Page.Emotes),
+        ("undo", MainWindow.Page.Undo),
+        ("settings", MainWindow.Page.Settings),
+    ];
 
     private readonly IUiBuilder _ui;
     private readonly ICommandManager _commands;
@@ -18,12 +30,33 @@ public sealed class WindowManager : IDisposable
         windows.AddWindow(window);
         ui.OpenMainUi += window.Toggle;
         ui.OpenConfigUi += window.OpenSettings;
-        commands.AddHandler(Command, new CommandInfo((_, _) => window.Toggle()) { HelpMessage = "Opens or closes Neuro Stitch." });
+        commands.AddHandler(Commands[0], new CommandInfo(OnCommand)
+        {
+            HelpMessage = "Opens or closes Neuro Stitch. /nst edit, stitch, merge, item, idles, undo or settings opens that page.",
+        });
+        commands.AddHandler(Commands[1], new CommandInfo(OnCommand) { HelpMessage = $"The same as {Commands[0]}." });
+    }
+
+    /// <summary>With the name of a page it opens that page, with anything else the window opens or closes.</summary>
+    private void OnCommand(string command, string arguments)
+    {
+        var word = arguments.Trim();
+        foreach (var (name, page) in Pages)
+        {
+            if (!string.Equals(word, name, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            _window.OpenPage(page);
+            return;
+        }
+
+        _window.Toggle();
     }
 
     public void Dispose()
     {
-        _commands.RemoveHandler(Command);
+        foreach (var command in Commands)
+            _commands.RemoveHandler(command);
         _ui.OpenMainUi -= _window.Toggle;
         _ui.OpenConfigUi -= _window.OpenSettings;
     }

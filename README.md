@@ -5,7 +5,7 @@ A Dalamud plugin for Final Fantasy XIV to change clothes from your mods by hand 
 
 Made by OnlyCats. Parts of this plugin were written with the help of AI.
 
-Open it in the game with `/neurostitch`. You need [Penumbra](https://github.com/xivdev/Penumbra).
+Open it in the game with `/neurostitch` or `/nst`. You need [Penumbra](https://github.com/xivdev/Penumbra).
 
 ## Install
 1. In the game, type `/xlsettings` and open the **Experimental** tab.

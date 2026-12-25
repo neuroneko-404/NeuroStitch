@@ -216,7 +216,7 @@ public sealed class MainWindow : LunaWindow, IDisposable
     private void DrawSettings()
     {
         var ui = _configuration.UISettings;
-        Setting("Open this window when the game starts", "You can always open it with /neurostitch.", ui.OpenWindowAtStart, on => ui.OpenWindowAtStart = on);
+        Setting("Open this window when the game starts", "You can always open it with /neurostitch or /nst.", ui.OpenWindowAtStart, on => ui.OpenWindowAtStart = on);
         Setting("Try on again after a restart", "What you were trying on is put on again the next time you start the game.", _configuration.Editor.ShowAfterRestart, on => _configuration.Editor.ShowAfterRestart = on);
         Setting("Delete without asking", "Delete buttons work on the first click. Off: they ask once more, which is safer.", ui.DeleteWithoutAsking, on => ui.DeleteWithoutAsking = on);
         DrawRulerUnit();
@@ -267,7 +267,10 @@ public sealed class MainWindow : LunaWindow, IDisposable
     }
 
     public void OpenSettings()
-        => (IsOpen, _page) = (true, Page.Settings);
+        => OpenPage(Page.Settings);
+
+    public void OpenPage(Page page)
+        => (IsOpen, _page) = (true, page);
 
     /// <summary>Only opening the window starts blank. Going to another tab and back keeps everything.</summary>
     public override void OnOpen()
