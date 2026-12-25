@@ -1,6 +1,6 @@
 # Maintaining Neuro Stitch
 
-A short guide for whoever works on the code next. Every file also starts with a few words on what it is for.
+A short guide for whoever works on the code next. Every file also starts with a few words on what it is for. `HISTORY.md` tells why things are the way they are.
 
 ## Build
 From the `NeuroStitch` folder (needs the .NET SDK; get the submodules first with `git submodule update --init --recursive`):
