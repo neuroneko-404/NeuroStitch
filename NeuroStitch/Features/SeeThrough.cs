@@ -4,8 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using Lumina.Data.Files;
-using Lumina.Data.Parsing.Tex.Buffers;
-using Lumina.Data.Structs;
 
 namespace NeuroStitch.Features;
 
@@ -175,8 +173,7 @@ public sealed class SeeThrough
 
         var next = size + 1 < sizes ? (int)BitConverter.ToUInt32(data, 28 + (size + 1) * 4) : data.Length;
         var bytes = data[start..(next > start && next <= data.Length ? next : data.Length)];
-        var colors = TextureBuffer.FromTextureFormat(TexFile.Attribute.TextureType2D, format, width, height, 1, [bytes.Length], bytes, PlatformId.Win32)
-            .Filter(0, 0, TexFile.TextureFormat.B8G8R8A8).RawData;
+        var colors = Pixels.Unpack(format, width, height, bytes);
         if (colors.Length < width * height * 4)
             return null;
 

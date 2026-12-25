@@ -33,8 +33,7 @@ public sealed record Pixels(int Width, int Height, byte[] Data)
 
         var next = size + 1 < sizes ? (int)BitConverter.ToUInt32(file, 28 + (size + 1) * 4) : file.Length;
         var bytes = file[start..(next > start && next <= file.Length ? next : file.Length)];
-        var data = TextureBuffer.FromTextureFormat(TexFile.Attribute.TextureType2D, format, width, height, 1, [bytes.Length], bytes, PlatformId.Win32)
-            .Filter(0, 0, TexFile.TextureFormat.B8G8R8A8).RawData;
+        var data = Unpack(format, width, height, bytes);
         if (data.Length < width * height * 4)
             return null;
 
@@ -46,6 +45,38 @@ public sealed record Pixels(int Width, int Height, byte[] Data)
         }
 
         return new Pixels(width, height, data);
+    }
+
+    /// <summary>
+    /// Unpacks the pixels of a texture. A large one is cut into bands that are done side by side: textures are stored in rows of
+    /// blocks of four by four pixels, so every band can be unpacked like a small texture of its own.
+    /// </summary>
+    internal static byte[] Unpack(TexFile.TextureFormat format, int width, int height, byte[] bytes)
+    {
+        byte[] Part(int rows, byte[] data)
+            => TextureBuffer.FromTextureFormat(TexFile.Attribute.TextureType2D, format, width, rows, 1, [data.Length], data, PlatformId.Win32)
+                .Filter(0, 0, TexFile.TextureFormat.B8G8R8A8).RawData;
+
+        // Only when the data is exactly as large as a texture of this size: half, one, two or four bytes per pixel.
+        long pixels = (long)width * height;
+        var bands = Math.Min(Paint.Workers, height / 128);
+        if (bands < 2 || width % 4 != 0 || height % 4 != 0
+         || bytes.Length != pixels / 2 && bytes.Length != pixels && bytes.Length != pixels * 2 && bytes.Length != pixels * 4)
+            return Part(height, bytes);
+
+        var result = new byte[pixels * 4];
+        var row = bytes.Length / (height / 4);
+        var whole = true;
+        Parallel.For(0, bands, new ParallelOptions { MaxDegreeOfParallelism = Paint.Workers }, band =>
+        {
+            var (from, to) = (height / 4 * band / bands, height / 4 * (band + 1) / bands);
+            var part = Part((to - from) * 4, bytes[(from * row)..(to * row)]);
+            if (part.Length >= (to - from) * 16 * width)
+                part.AsSpan(0, (to - from) * 16 * width).CopyTo(result.AsSpan(from * 16 * width));
+            else
+                whole = false;
+        });
+        return whole ? result : [];
     }
 
     /// <summary>The same picture at half the size: every four pixels become their average.</summary>
