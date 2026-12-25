@@ -7,5 +7,6 @@
   "ApplicableVersion": "any",
   "AssemblyVersion": "1.0.1.0",
   "RepoUrl": "https://github.com/neuroneko-404/NeuroStitch",
-  "Tags": [ "Penumbra", "Clothes", "Mods", "Appearance" ]
+  "Tags": [ "Penumbra", "Clothes", "Mods", "Appearance" ],
+  "IconUrl": "https://raw.githubusercontent.com/neuroneko-404/NeuroStitch/main/Data/icon.png"
 }
