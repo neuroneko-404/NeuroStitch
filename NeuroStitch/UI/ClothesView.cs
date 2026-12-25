@@ -422,12 +422,16 @@ public sealed partial class ClothesView : IDisposable
     /// </summary>
     private void CheckModels()
     {
-        if (_mesh == null || _sources is not { } old || _loading || _painting || _moving || _loadingItems || _gizmo.IsDragging || Im.Mouse.IsDown(MouseButton.Left) || !_watch.ShouldLoad(_live.ModelsKey))
+        if (_mesh == null || _sources is not { } old || _loading || _painting || _moving || _loadingItems || _gizmo.IsDragging || Im.Mouse.IsDown(MouseButton.Left))
             return;
 
-        _watch.Started();
         try
         {
+            // This asks Penumbra too, and that can be off for a moment.
+            if (!_watch.ShouldLoad(_live.ModelsKey))
+                return;
+
+            _watch.Started();
             if (_live.FindSources(out _) is not { } fresh)
             {
                 _watch.Failed();

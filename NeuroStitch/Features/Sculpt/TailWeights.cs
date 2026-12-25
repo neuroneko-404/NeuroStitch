@@ -184,7 +184,21 @@ public static partial class ModelMeshLoader
                     wanted.Add((slotOf[b], weight));
             }
 
-            wanted = wanted.OrderByDescending(w => w.Weight).Take(slots).ToList();
+            // Bones that are not of the tail keep their part, such as the hips or bones that let a bow swing. The tail shares the rest.
+            var tail = wanted.Sum(w => w.Weight);
+            if (tail <= 0f)
+                continue;
+
+            var others = new List<(int Slot, float Weight)>();
+            for (var s = 0; s < slots; s++)
+            {
+                var (slot, weight) = (bytes[start + boneElement.At(v) + s], bytes[start + weightElement.At(v) + s] / 255f);
+                if (weight > 0f && !slotOf.Contains(slot))
+                    others.Add((slot, weight));
+            }
+
+            var room = Math.Max(0f, 1f - others.Sum(o => o.Weight));
+            wanted = wanted.Select(w => (w.Slot, w.Weight * room / tail)).Concat(others).OrderByDescending(w => w.Item2).Take(slots).ToList();
             var total = wanted.Sum(w => w.Weight);
             if (total <= 0f)
                 continue;

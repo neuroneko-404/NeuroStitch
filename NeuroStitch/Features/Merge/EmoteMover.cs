@@ -200,6 +200,9 @@ public static partial class EmoteMover
             if (_meta["DefaultData"] is not JObject always)
                 _meta["DefaultData"] = always = new JObject();
             _always = always;
+            // Files that were made the last time have names like the ones that are made now, and must not be written over.
+            foreach (var (_, file) in _groups.OfType<JObject>().SelectMany(ModMerger.DataOf).Append(always).SelectMany(Files))
+                _taken.Add(file);
             var main = places.ToDictionary(p => p.Key);
             var starts = places.Where(p => p.Start.Length > 0).DistinctBy(p => p.Start).ToDictionary(p => p.Start);
             Look(null, 0, always);
@@ -292,15 +295,65 @@ public static partial class EmoteMover
                 => parts.Select(p => p.On).Distinct().OrderBy(p => p.Kind).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
         }
 
+        /// <summary>Whether the game plays it now: it is ticked, and what its list and option depend on is on too.</summary>
         private bool IsChosen(Part part)
+            => IsTicked(part) && IsMet(part);
+
+        /// <summary>Whether what the list and the option of an animation depend on is on.</summary>
+        private bool IsMet(Part part)
+            => IsMet(part.Group?["Condition"]) && (part.Group == null || IsMet(part.Data["Condition"]));
+
+        /// <summary>Works out a condition of Penumbra with the options that are chosen now. One it does not know counts as on.</summary>
+        private bool IsMet(JToken? condition)
         {
-            if (part.Group is not { } group)
+            if (condition is not JObject rule)
                 return true;
 
+            var more = (rule["Conditions"] as JArray)?.OfType<JObject>() ?? [];
+            switch ((string?)rule["Type"])
+            {
+                case "And": return more.All(IsMet);
+                case "Or":  return more.Any(IsMet);
+                case "Not": return !IsMet(rule["Condition"]);
+                case "Setting":
+                    var id = (string?)rule["Setting"];
+                    foreach (var group in _groups.OfType<JObject>())
+                    {
+                        var index = ModMerger.OptionsOf(group).ToList().FindIndex(o => (string?)o["Id"] == id);
+                        if (index >= 0)
+                            return IsTicked(group, index);
+                    }
+
+                    return false;
+                default: return true;
+            }
+        }
+
+        private static bool IsTicked(Part part)
+            => part.Group is not { } group || IsTicked(group, part.Index);
+
+        /// <summary>Whether an option of a list is chosen.</summary>
+        private static bool IsTicked(JObject group, int index)
+        {
             ulong chosen = 0;
             if (group["DefaultSettings"] is { Type: JTokenType.Integer } setting)
                 ulong.TryParse(setting.ToString(), out chosen);
-            return (string?)group["Type"] is "Multi" ? part.Index < 64 && (chosen >> part.Index & 1) == 1 : (int)Math.Min(chosen, int.MaxValue) == part.Index;
+            return (string?)group["Type"] is "Multi" ? index < 64 && (chosen >> index & 1) == 1 : (int)Math.Min(chosen, int.MaxValue) == index;
+        }
+
+        /// <summary>What the new list of an animation depends on: the same as its old list and option.</summary>
+        private static JObject? ConditionOf(Part part)
+        {
+            if (part.Group == null)
+                return null;
+
+            var both = new[] { part.Group["Condition"], part.Data["Condition"] }.OfType<JObject>().Select(c => c.DeepClone()).ToList();
+            return both.Count switch
+            {
+                0 => null,
+                1 => (JObject)both[0],
+                _ => new JObject { ["Type"] = "And", ["Conditions"] = new JArray(both) },
+            };
         }
 
         private static int PriorityOf(JObject? part)
@@ -356,7 +409,8 @@ public static partial class EmoteMover
                     if (Option(part, place, place == part.On ? $"{place.Name} (as made)" : place.Name) is not { } option)
                         continue;
 
-                    if ((place != part.On || on.Contains(part)) && taken.Add(place))
+                    // One that waits for another option does not play now, so it is not in the way of the others either.
+                    if (IsMet(part) ? (place != part.On || on.Contains(part)) && taken.Add(place) : place != part.On || IsTicked(part))
                         ticks |= 1ul << options.Count;
                     others += place != part.On ? 1 : 0;
                     options.Add(option);
@@ -369,11 +423,16 @@ public static partial class EmoteMover
                     continue;
 
                 moved.Add(part);
-                lists.Add(new JObject
+                var list = new JObject
                 {
                     ["Id"] = Guid.NewGuid().ToString(), ["Name"] = title, ["Description"] = "Tick everything this animation has to play on.", ["Priority"] = ++priority,
                     ["Type"] = "Multi", ["DefaultSettings"] = ticks, ["Options"] = options,
-                });
+                };
+                if (ConditionOf(part) is { } condition)
+                    list["Condition"] = condition;
+                if (part.Group?["ParentSetting"] is { Type: JTokenType.String } parent)
+                    list["ParentSetting"] = parent.DeepClone();
+                lists.Add(list);
             }
 
             if (moved.All(p => picked.First(a => a.Part == p).Onto is [var only] && only == p.On))
@@ -381,15 +440,22 @@ public static partial class EmoteMover
             if (stuck.Count > 0)
                 _notes.Add($"These are made in a special way, so they could not go everywhere you picked: {string.Join(", ", stuck)}.");
             // An option goes away as a whole, so not if something in it has to stay.
-            RemoveMoved(moved.Where(p => p.Group == null || picked.All(a => a.Part.Data != p.Data || moved.Contains(a.Part))).ToHashSet());
+            RemoveMoved(moved.Where(p => p.Group == null || picked.All(a => a.Part.Data != p.Data || moved.Contains(a.Part))).ToHashSet(), lists);
             foreach (var list in lists)
                 _groups.Add(list);
             return Finish(name);
         }
 
         /// <summary>Takes the animations out of where they were. What else is in there stays, except in options that became a list.</summary>
-        private void RemoveMoved(HashSet<Part> moved)
+        /// <param name="lists">The new lists.</param>
+        private void RemoveMoved(HashSet<Part> moved, List<JObject> lists)
         {
+            // Other lists can wait for an option or a list. Then it has to stay, but does nothing itself anymore.
+            var needed = _groups.OfType<JObject>().Concat(lists).SelectMany(g => g.Descendants().OfType<JProperty>())
+                .Where(p => p.Name is "Setting" or "ParentSetting" && p.Value.Type == JTokenType.String).Select(p => (string)p.Value!).ToHashSet();
+            bool IsNeeded(JObject part)
+                => (string?)part["Id"] is { Length: > 0 } id && needed.Contains(id);
+
             foreach (var part in moved.Where(p => p.Group == null))
             {
                 foreach (var entry in ((JObject)_always["Files"]!).Properties().Where(p => PapRegex().Match(Norm(p.Name)) is { Success: true } match
@@ -403,9 +469,18 @@ public static partial class EmoteMover
                 if (gone.Count == 0)
                     continue;
 
+                foreach (var data in gone.Where(d => IsNeeded(group) || IsNeeded(d)).ToList())
+                {
+                    (data["Files"], data["FileSwaps"], data["Manipulations"]) = (new JObject(), new JObject(), new JArray());
+                    gone.Remove(data);
+                }
+
+                if (gone.Count == 0)
+                    continue;
+
                 var old = ModMerger.OptionsOf(group).ToList();
                 var kept = old.Where(o => !gone.Contains(o)).ToList();
-                if (!kept.Any(o => ((string[])["Files", "FileSwaps", "Manipulations"]).Any(k => o[k] is JContainer { Count: > 0 })))
+                if (!kept.Any(IsNeeded) && !kept.Any(o => ((string[])["Files", "FileSwaps", "Manipulations"]).Any(k => o[k] is JContainer { Count: > 0 })))
                 {
                     group.Remove();
                     continue;

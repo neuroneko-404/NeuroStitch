@@ -1002,6 +1002,9 @@ public sealed class SculptMesh
                 {
                     // Along the skin and not into it, so it gets a sharper line and not a hole.
                     var step = Along(center - _current[v], front) * _weights[v] + (mirror ? Along(Flip(center) - _current[v], mirrorFront) * _mirrorWeights[v] : Vector3.Zero);
+                    // In the middle both sides pull at the same skin. Together they pull as hard as one.
+                    if (mirror && _weights[v] + _mirrorWeights[v] > 1f)
+                        step /= _weights[v] + _mirrorWeights[v];
                     step *= amount > 0f ? Math.Min(amount, 1f) * RoomToPinch(v) : Math.Max(amount, -1f);
                     _scratch[v] = Limit(_offsets[v], _offsets[v] + step, limit);
                     AtLimit |= Stopped(_scratch[v], _offsets[v] + step);
