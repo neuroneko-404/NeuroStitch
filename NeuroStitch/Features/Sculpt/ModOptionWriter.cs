@@ -448,8 +448,9 @@ public static class ModOptionWriter
     private static string Same(string file)
         => file.Replace('\\', '/').ToLowerInvariant();
 
+    /// <summary>Where a file of the mod is. Mods do not always write the capitals the way the file has them.</summary>
     private static string OnDisk(string mod, string relative)
-        => Path.Combine(mod, relative.Replace('\\', '/'));
+        => Path.Combine(mod, relative.Replace('\\', '/')) is var path && SculptLive.AnyCase(path) is { } file ? file : path;
 
     /// <summary>The list of which model was made from which, for the copies of originals. Empty if it can not be read.</summary>
     private static Dictionary<string, (string From, string Key)> Notes(string mod)

@@ -185,7 +185,7 @@ public static partial class EmoteMover
         private readonly Dictionary<string, string?> _found = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> _names = [];
         private readonly Dictionary<string, (string From, string To)> _copies = new(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<(string File, string From, string To), string?> _made = [];
+        private readonly Dictionary<(string File, string From, string To, bool Start), string?> _made = [];
         private readonly List<(string From, string To, Func<byte[], byte[]> Change)> _changes = [];
         /// <summary>Names of its own that the maker of the mod gave to an animation, by the emote it is on.</summary>
         private readonly Dictionary<(string Key, bool Start), HashSet<string>> _ownNames = [];
@@ -548,10 +548,10 @@ public static partial class EmoteMover
         /// <summary>A file of the mod with the names of another emote in it. It is made when the mod is written.</summary>
         private string? Changed(string relative, Place from, Place to, bool timeline, bool start = false)
         {
-            if (_made.TryGetValue((relative, from.Key, to.Key), out var known))
+            if (_made.TryGetValue((relative, from.Key, to.Key, start), out var known))
                 return known;
 
-            _made[(relative, from.Key, to.Key)] = null;
+            _made[(relative, from.Key, to.Key, start)] = null;
             if (OnDisk(relative) is not { } disk)
                 return null;
 
@@ -580,7 +580,7 @@ public static partial class EmoteMover
 
             var place = Free($"moved\\{ModOptionWriter.SafeName(to.Name)}\\{Path.GetFileName(relative.Replace('\\', '/'))}".ToLowerInvariant());
             _changes.Add((disk, place, bytes => Change(bytes) ?? throw new IOException($"{Path.GetFileName(disk)} was changed while the mod was made.")));
-            return _made[(relative, from.Key, to.Key)] = place;
+            return _made[(relative, from.Key, to.Key, start)] = place;
         }
 
         private string Free(string place)
