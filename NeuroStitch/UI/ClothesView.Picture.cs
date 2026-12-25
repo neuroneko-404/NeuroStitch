@@ -649,7 +649,8 @@ public sealed partial class ClothesView
 
             var (from, shape) = (at, worn.Piece.Shape);
             at += bare.Places.Length;
-            if (shape.Parts.Count < 2)
+            // No skin of its own, or the body is switched off under Show / hide.
+            if (shape.Parts.Count < 2 || (scene.Shown & SculptGroup.Body) == 0)
                 continue;
 
             var shade = scene.AnyLit || scene.LitBit >= 0 ? Dimmed : 1f;
