@@ -412,7 +412,8 @@ public sealed partial class ClothesView
             if (IsColored(mesh.Models[i], scene))
             {
                 var (body, spots) = (mesh.Models[i], mesh.Joined[i]);
-                AddColored(scene, body, _split[i].Whole, v => _corners[spots[v]], v => scene.AnyLit || lit != null ? _colors[spots[v]] / (60f + 165f * MathF.Abs(Vector3.Dot(normals[spots[v]], toViewer))) / Plain : Vector3.One,
+                AddColored(scene, body, _split[i].Whole, v => _corners[spots[v]], v => scene.AnyLit || lit != null ? _colors[spots[v]] / (60f + 165f * MathF.Abs(Vector3.Dot(normals[spots[v]], toViewer))) / Plain
+                        : skin ? BrushMark(MathF.Max(_glow[spots[v]], _glowMirror[spots[v]]), 0f) : Vector3.One,
                     v => scene.Still?.Move(body, v, body.Positions[v], body.Normals[v]).Normal ?? body.Normals[v]);
                 continue;
             }
@@ -464,9 +465,19 @@ public sealed partial class ClothesView
     // Made when it is first needed.
     private BodyColors? _real;
 
-    /// <summary>Whether this page is in full color now. Not where clothes are edited: brushes need to show the shape.</summary>
+    /// <summary>Whether the view is in full color now.</summary>
     private bool InColor
-        => _stitchPage && !_shaping && _configuration.ColorNow;
+        => _configuration.ColorNow;
+
+    /// <summary>
+    /// The tint on a corner of a colored model that says what the brush does there, and what the Protect brush keeps. It brightens,
+    /// as it is mixed over the real colors, which can be dark.
+    /// </summary>
+    private static Vector3 BrushMark(float strength, float safe)
+    {
+        var mark = Vector3.Lerp(Vector3.One, new Vector3(0.45f, 1.25f, 0.9f), 0.85f * safe);
+        return strength <= 0f ? mark : Vector3.Lerp(mark, StrengthColor(strength) * 1.7f, MathF.Min(0.85f, strength * 6f));
+    }
 
     /// <summary>Asks for the real colors of the body and all clothes that are open.</summary>
     private void UpdateColors(SculptMesh mesh)
@@ -558,7 +569,9 @@ public sealed partial class ClothesView
                 var model = piece.Part;
                 // As the maker smoothed it, unless you shaped or moved it.
                 var ownWay = !piece.Shape.IsChanged && piece.Place == SculptPlace.At(piece.Middle);
-                AddColored(scene, model, shown, v => Vector3.Transform(places[v], view), v => !scene.AnyLit ? Vector3.One : lit?[v] == true ? LitColor : new Vector3(Dimmed),
+                AddColored(scene, model, shown, v => Vector3.Transform(places[v], view),
+                    v => scene.AnyLit ? lit?[v] == true ? LitColor : new Vector3(Dimmed)
+                        : shaping ? BrushMark(MathF.Max(_glow[piece.Spots[v]], _glowMirror[piece.Spots[v]]), safe[piece.Spots[v]]) : Vector3.One,
                     v => !ownWay ? ways[v] : scene.Still?.Move(model, v, model.Positions[v], model.Normals[v]).Normal ?? model.Normals[v]);
                 continue;
             }

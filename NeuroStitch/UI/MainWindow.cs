@@ -239,7 +239,7 @@ public sealed class MainWindow : LunaWindow, IDisposable
         // Not for everybody yet.
         if (_configuration.IsDev)
         {
-            NeuroStyle.Section("3D views", "Stitch and Idles & dances. Edit clothes stays grey, so you see the shape well.", NeuroStyle.View);
+            NeuroStyle.Section("3D views", "Stitch, Edit clothes and Idles & dances.", NeuroStyle.View);
             Setting("Show it in full color", "The real textures of your mods, with your skin, hair, eyes and dyes. Off: a grey body, which loads quicker.", ui.LookInColor, on => ui.LookInColor = on, true, true);
             Setting("Full detail", "Small prints and skin stay sharp when you zoom in. Needs full color. Loads slower, and can take 2 GB of memory while you look at it.",
                 ui.LookInFullDetail, on => ui.LookInFullDetail = on, true, true);
