@@ -375,10 +375,10 @@ public sealed class SculptLive : IDisposable
         => BoneSkeletonReader.RaceCode(_objects.LocalPlayer?.Address ?? 0);
 
     /// <summary>Main thread only: the movement in an animation file, for the bones of your character.</summary>
-    public (PapMotion? Motion, string Problem) ReadMotion(byte[] pap, int index, bool own)
+    public (PapMotion? Motion, string Problem) ReadMotion(byte[] pap, int index)
     {
         _pi.ConfigDirectory.Create();
-        return PapMotion.Read(_objects.LocalPlayer?.Address ?? 0, pap, index, own, Path.Combine(_pi.ConfigDirectory.FullName, "motion.hkx"));
+        return PapMotion.Read(_objects.LocalPlayer?.Address ?? 0, pap, index, Path.Combine(_pi.ConfigDirectory.FullName, "motion.hkx"));
     }
 
     /// <summary>Main thread only: remembers which parts of each model the game shows now, so the view hides the same ones.</summary>

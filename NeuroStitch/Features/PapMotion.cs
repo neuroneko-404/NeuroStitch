@@ -40,10 +40,9 @@ public sealed unsafe class PapMotion
     /// <summary>Main thread only.</summary>
     /// <param name="address">The character whose bones it is for.</param>
     /// <param name="index">Which of the animations in the file.</param>
-    /// <param name="own">The file was made for the race of the character. If not, the character keeps its own proportions.</param>
     /// <param name="temporary">A file to use for a moment.</param>
     /// <returns>The movement, or what to tell the user.</returns>
-    public static (PapMotion? Motion, string Problem) Read(nint address, byte[] pap, int index, bool own, string temporary)
+    public static (PapMotion? Motion, string Problem) Read(nint address, byte[] pap, int index, string temporary)
     {
         const string broken = "This animation can not be shown.";
         if (pap.Length < 26 || !pap.AsSpan().StartsWith("pap "u8))
@@ -95,6 +94,9 @@ public sealed unsafe class PapMotion
             if (container == null || binding < 0 || binding >= container->Bindings.Length || container->Bindings[binding].ptr == null)
                 return (null, broken);
 
+            // The file says itself which race its bones are of. Where it lies does not: mods often give one file to every race,
+            // and the longer neck and back of another race must not end up on your character.
+            var own = BinaryPrimitives.ReadInt16LittleEndian(pap.AsSpan(10)) == BoneSkeletonReader.RaceCode(address);
             return Sample(pose->Skeleton, container->Bindings[binding].ptr, own);
         }
         finally

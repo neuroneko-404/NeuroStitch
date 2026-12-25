@@ -272,7 +272,7 @@ public sealed class MotionView(SculptLive live, ITextureProvider textures, Plugi
             var pap = File.ReadAllBytes(animation.Files[from]);
             var names = PapNames.Of(pap) ?? [];
             logger.Debug($"Showing {Path.GetFileName(animation.Files[from])}");
-            (_motion, _problem) = live.ReadMotion(pap, Math.Max(0, names.IndexOf(nameOf(animation.On.Key))), from == race);
+            (_motion, _problem) = live.ReadMotion(pap, Math.Max(0, names.IndexOf(nameOf(animation.On.Key))));
             _again = Environment.TickCount64 + 1000;
             if (_motion == null)
                 return;
