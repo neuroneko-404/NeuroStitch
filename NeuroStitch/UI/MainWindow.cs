@@ -273,11 +273,11 @@ public sealed class MainWindow : LunaWindow, IDisposable
     /// <summary>The color of the box behind the body.</summary>
     private void DrawStudio()
     {
-        string[] names = ["Dark", "Black", "White"];
+        string[] names = ["Dark", "Black", "White", "Blue", "Pink", "Grey gradient"];
         var ui = _configuration.UISettings;
         NeuroStyle.Note("Studio behind the body. White shows dark clothes best, black shows light clothes best.");
         Im.Item.SetNextWidth(220f * ImGuiHelpers.GlobalScale);
-        using var combo = Im.Combo.Begin("##studio"u8, names[Math.Clamp(ui.Studio, 0, 2)]);
+        using var combo = Im.Combo.Begin("##studio"u8, names[Math.Clamp(ui.Studio, 0, names.Length - 1)]);
         if (!combo)
             return;
 

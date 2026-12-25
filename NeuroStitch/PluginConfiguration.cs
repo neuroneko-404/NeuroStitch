@@ -43,7 +43,7 @@ public sealed class PluginConfiguration
         /// <summary>The 3D view is drawn on the graphics card, and not by the processor. Only in the dev build.</summary>
         public bool DrawOnCard { get; set; }
 
-        /// <summary>The studio box behind the body: 0 the plugin's dark, 1 black, 2 white. Only in the dev build.</summary>
+        /// <summary>The studio box behind the body: 0 the plugin's dark, 1 black, 2 white, 3 blue, 4 pink, 5 grey that gets darker downwards. Only in the dev build.</summary>
         public int Studio { get; set; }
 
         /// <summary>Delete buttons work on the first click.</summary>
@@ -115,8 +115,23 @@ public sealed class PluginConfiguration
         {
             1 => new ImSharp.Rgba32(0, 0, 0, 255),
             2 => new ImSharp.Rgba32(245, 245, 245, 255),
+            3 => new ImSharp.Rgba32(163, 207, 245, 255),
+            4 => new ImSharp.Rgba32(245, 184, 217, 255),
             _ => new ImSharp.Rgba32(22, 18, 28, 255),
         };
+
+    /// <summary>Draws the studio box behind the body: one color, or a grey that gets darker downwards.</summary>
+    public void DrawStudio(ImSharp.Im.DrawList dl, System.Numerics.Vector2 min, System.Numerics.Vector2 max, float rounding)
+    {
+        if (!IsDev || UISettings.Studio != 5)
+        {
+            dl.Shape.RectangleFilled(min, max, StudioColor, rounding);
+            return;
+        }
+
+        var (top, bottom) = (new ImSharp.Rgba32(176, 176, 184, 255), new ImSharp.Rgba32(48, 46, 56, 255));
+        dl.Shape.RectangleMulticolor(min, max, top, top, bottom, bottom);
+    }
 
     public UISettingsEntries UISettings
         => _saved.UI;
