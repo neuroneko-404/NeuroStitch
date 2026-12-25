@@ -79,9 +79,6 @@ public sealed class PluginConfiguration
         /// <summary>The ruler next to the body.</summary>
         public bool ShowRuler { get; set; }
 
-        /// <summary>Edit clothes and Stitch leave your own bone scaling off the body.</summary>
-        public bool ShowUneditedBody { get; set; }
-
         /// <summary>The ruler counts in feet and inches in place of centimeters.</summary>
         public bool RulerInInches { get; set; }
 

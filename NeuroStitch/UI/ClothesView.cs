@@ -935,7 +935,7 @@ public sealed partial class ClothesView : IDisposable
         if (Environment.TickCount64 >= _shapeAgain)
         {
             _shapeAgain = Environment.TickCount64 + 1000;
-            _myShape = Settings.ShowUneditedBody ? new Dictionary<string, ViewerBoneEdit>() : _live.ReadShape();
+            _myShape = _live.ReadShape();
             var hash = new HashCode();
             foreach (var (bone, edit) in _myShape)
             {
@@ -1056,14 +1056,6 @@ public sealed partial class ClothesView : IDisposable
             }
         }
         CtrlHelper.AddHoverText("Untick this to hide them and keep the pose.");
-
-        var unedited = Settings.ShowUneditedBody;
-        if (CtrlHelper.Checkbox("Unedited body  NEW", ref unedited))
-        {
-            Settings.ShowUneditedBody = unedited;
-            _shapeAgain = 0;
-            _configuration.Save();
-        }
     }
 
     /// <summary>How far above the skin the Shrinkwrap brush lays the clothes, in meters.</summary>

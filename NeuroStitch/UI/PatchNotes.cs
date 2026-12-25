@@ -15,7 +15,7 @@ public static class PatchNotes
         "A faster 3D view. It can also be drawn on your graphics card: Settings. (1.0.0.0)",
         "New backgrounds: the palette button next to the 3D view. (1.0.0.0)",
         "The brush strength goes from blue to pink, and shows on black too. (1.0.0.0)",
-        "Edit clothes and Stitch show your own body shape, and you can brush on it. Unedited body: a tick in the Pose list or in Settings. (1.0.0.0)",
+        "Edit clothes and Stitch show your own body shape, and you can brush on it. (1.0.0.0)",
         "Edit clothes shows the chest and hips that come with the clothes, as in the game. (1.0.0.0)",
         "Idles & dances shows your own body shape, and a modded idle no longer gives a long neck. (1.0.0.0)",
         "0.2: Idles & dances puts the idle or dance of a mod on any other one, also battle idles, and shows it in 3D. (0.2.0.0)",
