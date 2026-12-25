@@ -575,23 +575,21 @@ public sealed partial class ClothesView : IDisposable
     {
         var scale = ImGuiHelpers.GlobalScale;
         DrawUndo();
-        if (NeuroStyle.Button("Front", "front", NeuroStyle.View, Vector2.Zero))
-            (_yaw, _pitch) = (0f, _viewPose == ViewerPose.Vitruvian ? 0f : 0.1f);
-        Im.Line.Same();
-        if (NeuroStyle.Button("Side", "side", NeuroStyle.View, Vector2.Zero))
-            (_yaw, _pitch) = (MathF.PI * 0.5f, 0.1f);
-        Im.Line.Same();
-        if (NeuroStyle.Button("Back", "back", NeuroStyle.View, Vector2.Zero))
-            (_yaw, _pitch) = (MathF.PI, 0.1f);
-        Im.Line.Same();
-        if (NeuroStyle.Button("Center", "center", NeuroStyle.View, Vector2.Zero))
-            Recenter();
-        CtrlHelper.AddHoverText("Lost your character? This puts it back in the middle of the view.");
-        Im.Line.Same();
         if (BodyGuide.PoseButton(_viewPose?.Name ?? "As made", _viewPose != null, 0f,
                 "Shows your character standing still in another pose, such as a T-pose or the two poses of the Vitruvian Man.\nOnly this view changes: the clothes stay as they are.\nBrushes work in every pose. Move, Rotate and Scale need the pose as made."))
             Im.Popup.Open("##stillpose"u8);
         DrawStillPoseMenu();
+        Im.Line.Same();
+        if (NeuroStyle.Button("Center", "center", NeuroStyle.View, Vector2.Zero))
+        {
+            (_yaw, _pitch) = (0f, _viewPose == ViewerPose.Vitruvian ? 0f : 0.1f);
+            Recenter();
+        }
+        CtrlHelper.AddHoverText("Lost your character or zoomed too far? This shows the whole body from the front again.");
+        Im.Line.Same();
+        if (NeuroStyle.Button("Turn", "turnaround", NeuroStyle.View, Vector2.Zero))
+            (_yaw, _pitch) = (_yaw + MathF.PI * 0.5f, 0.1f);
+        CtrlHelper.AddHoverText("Turns the view a quarter: the side, the back, the other side and the front again.\nYour character in the game does not turn.");
         Im.Line.Same();
         if (BodyGuide.RulerButton(Settings.ShowRuler, 0f))
         {
