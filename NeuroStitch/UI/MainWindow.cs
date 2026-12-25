@@ -41,6 +41,7 @@ public sealed class MainWindow : LunaWindow, IDisposable
     {
         (_configuration, _view, _merge, _change, _emotes, _undo, _framework) = (configuration, view, merge, change, emotes, undo, framework);
         IsOpen = configuration.UISettings.OpenWindowAtStart;
+        BodyGuide.Imperial = configuration.Editor.RulerInInches;
     }
 
     public void Dispose()
@@ -209,6 +210,8 @@ public sealed class MainWindow : LunaWindow, IDisposable
         Setting("Open this window when the game starts", "You can always open it with /neurostitch.", ui.OpenWindowAtStart, on => ui.OpenWindowAtStart = on);
         Setting("Try on again after a restart", "What you were trying on is put on again the next time you start the game.", _configuration.Editor.ShowAfterRestart, on => _configuration.Editor.ShowAfterRestart = on);
         Setting("Delete without asking", "Delete buttons work on the first click. Off: they ask once more, which is safer.", ui.DeleteWithoutAsking, on => ui.DeleteWithoutAsking = on);
+        DrawRulerUnit();
+        Im.Line.Spacing();
 
         if (PatchNotes.Version.Length > 0 && NeuroStyle.Button($"What is new in {PatchNotes.Version}", "notes", NeuroStyle.Choice, new Vector2(260f * ImGuiHelpers.GlobalScale, 0)))
             _notes = true;
@@ -221,6 +224,28 @@ public sealed class MainWindow : LunaWindow, IDisposable
         NeuroStyle.Note("Neuro Stitch is experimental, so keep a backup of your mods.");
         NeuroStyle.Note("Only trying it on? Press Take it off again in Edit clothes and your normal clothes are back.");
         NeuroStyle.Note($"Saved in a mod? Then it stays, also without this plugin. To get the original back, press Undo saves, or open that mod in Penumbra and pick {Features.Sculpt.ModOptionWriter.Off} under \"{Features.Sculpt.ModOptionWriter.GroupName}\".");
+    }
+
+    /// <summary>Centimeters, or feet and inches.</summary>
+    private void DrawRulerUnit()
+    {
+        const string Cm = "Centimeters";
+        const string Inches = "Feet and inches";
+        var editor = _configuration.Editor;
+        NeuroStyle.Note("The ruler next to the body counts in");
+        Im.Item.SetNextWidth(220f * ImGuiHelpers.GlobalScale);
+        using var combo = Im.Combo.Begin("##rulerUnit"u8, editor.RulerInInches ? Inches : Cm);
+        if (!combo)
+            return;
+
+        foreach (var inches in new[] { false, true })
+        {
+            if (!Im.Selectable(inches ? Inches : Cm, inches == editor.RulerInInches))
+                continue;
+
+            BodyGuide.Imperial = editor.RulerInInches = inches;
+            _configuration.Save();
+        }
     }
 
     private void Setting(string name, string explanation, bool on, Action<bool> set)

@@ -55,8 +55,11 @@ public sealed class PluginConfiguration
         public float Hardness { get; set; }
         public float Limit { get; set; } = 50f;
 
-        /// <summary>Centimeters next to the body.</summary>
+        /// <summary>The ruler next to the body.</summary>
         public bool ShowRuler { get; set; }
+
+        /// <summary>The ruler counts in feet and inches in place of centimeters.</summary>
+        public bool RulerInInches { get; set; }
 
         /// <summary>The circle and square behind the Vitruvian Man pose.</summary>
         public bool ShowPerfectFrame { get; set; } = true;

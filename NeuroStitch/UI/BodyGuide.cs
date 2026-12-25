@@ -7,10 +7,16 @@ namespace NeuroStitch.UI;
 /// <summary>What can be drawn with a body in a 3D view to compare sizes: a ruler, and the circle and square of the Vitruvian Man.</summary>
 public static class BodyGuide
 {
+    private const float CmPerInch = 2.54f;
+
     private static readonly float[] RulerSteps = [0.1f, 0.5f, 1f, 5f, 10f, 50f, 100f];
+    private static readonly float[] InchSteps = [0.1f, 0.5f, 1f, 6f, 12f, 60f, 120f];
+
+    /// <summary>Feet and inches in place of centimeters. Follows the settings.</summary>
+    public static bool Imperial { get; set; }
 
     public static float RulerWidth
-        => Im.Font.CalculateSize("000.0"u8).X + 12f * ImGuiHelpers.GlobalScale;
+        => Im.Font.CalculateSize(Imperial ? "000.0\""u8 : "000.0"u8).X + 12f * ImGuiHelpers.GlobalScale;
 
     public static float RulerHeight
         => Im.Font.CalculateSize("0"u8).Y + 10f * ImGuiHelpers.GlobalScale;
@@ -23,11 +29,11 @@ public static class BodyGuide
         var clicked = NeuroStyle.Button(string.Empty, "ruler", color, new Vector2(30f * ImGuiHelpers.GlobalScale, height));
         var bounds = Im.Item.Bounds;
         NeuroStyle.Icon(FontAwesomeIcon.Ruler, (bounds.Minimum + bounds.Maximum) * 0.5f, color);
-        CtrlHelper.AddHoverText("Ruler: shows centimeters next to the body, and at your mouse. The pink mark is the top of the head.\nPick a still pose for the best measure. The height slider of the game is not counted.");
+        CtrlHelper.AddHoverText($"Ruler: shows {(Imperial ? "feet and inches" : "centimeters")} next to the body, and at your mouse. The pink mark is the top of the head.\nPick a still pose for the best measure. The height slider of the game is not counted.\nCentimeters or feet and inches: pick it in the settings.");
         return clicked;
     }
 
-    /// <summary>Centimeters along the left and the bottom of a 3D view, and at the mouse.</summary>
+    /// <summary>Centimeters, or feet and inches, along the left and the bottom of a 3D view, and at the mouse.</summary>
     /// <param name="zero">Where the ground between the feet is on the screen.</param>
     /// <param name="perCm">How many pixels a centimeter is.</param>
     /// <param name="pitch">How far the view looks down.</param>
@@ -39,6 +45,9 @@ public static class BodyGuide
         var dl = Im.Window.DrawList;
         var tilt = MathF.Cos(pitch);
         var perCmUp = perCm * tilt;
+        // The marks are in the unit of the settings.
+        var perMark = Imperial ? perCm * CmPerInch : perCm;
+        var perMarkUp = perMark * tilt;
         var (width, line) = (RulerWidth, Im.Font.CalculateSize("0"u8).Y);
         var (left, bottom) = (min.X + width, max.Y - RulerHeight);
         var (back, tick, text) = (new Rgba32(22, 18, 28, 215), new Rgba32(200, 200, 230, 150), new Rgba32(235, 235, 255, 230));
@@ -48,10 +57,10 @@ public static class BodyGuide
         if (heights)
         {
             dl.Shape.RectangleFilled(min, new Vector2(left, max.Y), back);
-            var (step, every) = Steps(perCmUp, line * 1.6f);
-            for (var i = (int)MathF.Ceiling((zero.Y - bottom) / perCmUp / step); i * step * perCmUp <= zero.Y - min.Y; i++)
+            var (step, every) = Steps(perMarkUp, line * 1.6f);
+            for (var i = (int)MathF.Ceiling((zero.Y - bottom) / perMarkUp / step); i * step * perMarkUp <= zero.Y - min.Y; i++)
             {
-                var y = zero.Y - i * step * perCmUp;
+                var y = zero.Y - i * step * perMarkUp;
                 var named = i % every == 0;
                 dl.Shape.Line(new Vector2(left - (named ? 8f : 4f) * scale, y), new Vector2(left, y), tick, 1f);
                 if (named)
@@ -60,10 +69,10 @@ public static class BodyGuide
         }
 
         dl.Shape.RectangleFilled(new Vector2(min.X, bottom), max, back);
-        var (sideStep, sideEvery) = Steps(perCm, width);
-        for (var i = (int)MathF.Ceiling((left - zero.X) / perCm / sideStep); i * sideStep * perCm <= max.X - zero.X; i++)
+        var (sideStep, sideEvery) = Steps(perMark, width);
+        for (var i = (int)MathF.Ceiling((left - zero.X) / perMark / sideStep); i * sideStep * perMark <= max.X - zero.X; i++)
         {
-            var x = zero.X + i * sideStep * perCm;
+            var x = zero.X + i * sideStep * perMark;
             var named = i % sideEvery == 0;
             dl.Shape.Line(new Vector2(x, bottom), new Vector2(x, bottom + (named ? 8f : 4f) * scale), tick, 1f);
             if (!named)
@@ -78,7 +87,7 @@ public static class BodyGuide
             if (crown > min.Y && crown < bottom)
             {
                 var pink = new Rgba32(255, 145, 200, 255);
-                var name = $"{tall:0.0} cm tall";
+                var name = $"{Length(tall)} tall";
                 dl.Shape.Line(new Vector2(left - 12f * scale, crown), new Vector2(left + 14f * scale, crown), pink, 2f * scale);
                 dl.Text(new Vector2(left + 18f * scale, crown - line * 0.5f), pink, name);
             }
@@ -91,8 +100,8 @@ public static class BodyGuide
         if (heights)
             dl.Shape.Line(new Vector2(left, mouse.Y), mouse, faint, 1f);
         dl.Shape.Line(mouse, new Vector2(mouse.X, bottom), faint, 1f);
-        var away = $"{MathF.Abs(mouse.X - zero.X) / perCm:0.0} cm from the middle";
-        var says = heights ? $"{(zero.Y - mouse.Y) / perCmUp:0.0} cm high, {away}" : away;
+        var away = $"{Length(MathF.Abs(mouse.X - zero.X) / perCm)} from the middle";
+        var says = heights ? $"{Length((zero.Y - mouse.Y) / perCmUp)} high, {away}" : away;
         var room = Im.Font.CalculateSize(says);
         var place = new Vector2(MathF.Min(mouse.X + 14f * scale, max.X - room.X - 4f * scale), MathF.Max(mouse.Y - room.Y - 8f * scale, min.Y));
         dl.Shape.RectangleFilled(place - new Vector2(3f * scale), place + room + new Vector2(3f * scale), back, 3f * scale);
@@ -131,14 +140,32 @@ public static class BodyGuide
         }
     }
 
-    /// <summary>How many centimeters between two marks, and after how many marks there is a number.</summary>
+    /// <summary>How many centimeters or inches between two marks, and after how many marks there is a number.</summary>
     internal static (float Step, int Every) Steps(float perCm, float room)
     {
-        var step = RulerSteps.FirstOrDefault(s => s * perCm >= 6f, RulerSteps[^1]);
-        var named = RulerSteps.FirstOrDefault(s => s >= step && s * perCm >= room && MathF.Abs(s / step - MathF.Round(s / step)) < 0.01f, RulerSteps[^1]);
+        var steps = Imperial ? InchSteps : RulerSteps;
+        var step = steps.FirstOrDefault(s => s * perCm >= 6f, steps[^1]);
+        var named = steps.FirstOrDefault(s => s >= step && s * perCm >= room && MathF.Abs(s / step - MathF.Round(s / step)) < 0.01f, steps[^1]);
         return (step, Math.Max(1, (int)MathF.Round(named / step)));
     }
 
-    private static string Number(float cm, float between)
-        => between < 1f ? $"{cm:0.0}" : $"{cm:0}";
+    /// <summary>A length to read: 167.9 cm, or 5'6.1".</summary>
+    internal static string Length(float cm)
+        => Imperial ? Feet(cm / CmPerInch, true) : $"{cm:0.0} cm";
+
+    /// <summary>The number next to a mark. Between small marks there is no room for feet, so those stay inches.</summary>
+    internal static string Number(float at, float between)
+        => Imperial ? between < 1f ? $"{at:0.0}\"" : Feet(at, false)
+            : between < 1f ? $"{at:0.0}" : $"{at:0}";
+
+    /// <summary>Rounded first and split after, so 71.97 inches is 6'0.0" and never 5'12.0".</summary>
+    private static string Feet(float inches, bool tenths)
+    {
+        var all = tenths ? MathF.Round(MathF.Abs(inches), 1) : MathF.Round(MathF.Abs(inches));
+        var minus = inches < 0f && all > 0f ? "-" : string.Empty;
+        var feet = (int)(all / 12f + 0.0001f);
+        var rest = MathF.Max(0f, all - feet * 12f);
+        var name = tenths ? $"{rest:0.0}\"" : $"{rest:0}\"";
+        return feet == 0 ? minus + name : $"{minus}{feet}'{name}";
+    }
 }
