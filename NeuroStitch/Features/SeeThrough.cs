@@ -33,15 +33,23 @@ public sealed class SeeThrough
     private static byte[] AroundOf(int width, int height, byte[] shown)
     {
         var around = new byte[shown.Length];
+        // First how many of each dot and the two next to it are shown, so no dot is looked at more than needed.
+        var across = new byte[shown.Length];
+        System.Threading.Tasks.Parallel.For(0, height, y =>
+        {
+            var row = y * width;
+            for (var x = 0; x < width; x++)
+            {
+                var (left, right) = (x == 0 ? width - 1 : x - 1, x + 1 == width ? 0 : x + 1);
+                across[row + x] = (byte)((shown[row + left] >= Least ? 1 : 0) + (shown[row + x] >= Least ? 1 : 0) + (shown[row + right] >= Least ? 1 : 0));
+            }
+        });
         System.Threading.Tasks.Parallel.For(0, height, y =>
         {
             var (up, here, down) = ((y == 0 ? height - 1 : y - 1) * width, y * width, (y + 1 == height ? 0 : y + 1) * width);
             for (var x = 0; x < width; x++)
             {
-                var (left, right) = (x == 0 ? width - 1 : x - 1, x + 1 == width ? 0 : x + 1);
-                var count = 0;
-                foreach (var row in (ReadOnlySpan<int>)[up, here, down])
-                    count += (shown[row + left] >= Least ? 1 : 0) + (shown[row + x] >= Least ? 1 : 0) + (shown[row + right] >= Least ? 1 : 0);
+                var count = across[up + x] + across[here + x] + across[down + x];
                 around[here + x] = (byte)(count == 9 ? 1 : count == 0 ? 2 : 0);
             }
         });
@@ -231,22 +239,24 @@ public sealed class SeeThrough
         byte[]? Read(string path)
             => readFile(files.GetValueOrDefault(path, path), path);
 
-        var found = new Dictionary<int, SeeThrough>();
-        foreach (var (mesh, name) in part.Materials)
+        // Unpacking the textures takes the longest of all when a look is opened, so several are done at once.
+        var found = new System.Collections.Concurrent.ConcurrentDictionary<int, SeeThrough>();
+        System.Threading.Tasks.Parallel.ForEach(part.Materials, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Paint.Workers }, material =>
         {
+            var (mesh, name) = material;
             try
             {
                 var path = MaterialPath(part, gamePath, files, name);
-                if (Read(path) is { Length: > 0 } material && Find(material, Read) is { } shown)
+                if (Read(path) is { Length: > 0 } file && Find(file, Read) is { } shown)
                     found[mesh] = shown;
             }
             catch (Exception)
             {
                 // Then this one stays solid, as before.
             }
-        }
+        });
 
-        if (found.Count > 0)
+        if (!found.IsEmpty)
             part.SeeThrough = part.Meshes.Select(m => found.GetValueOrDefault(m)).ToArray();
     }
 }

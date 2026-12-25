@@ -70,6 +70,10 @@ public sealed record Pixels(int Width, int Height, byte[] Data)
         var (x, y) = (u * Width - 0.5f, v * Height - 0.5f);
         var (left, up) = ((int)MathF.Floor(x), (int)MathF.Floor(y));
         var (across, down) = (x - left, y - up);
+        // Right on a pixel, as in a picture as large as the result: nothing to blend.
+        if (across == 0f && down == 0f)
+            return Dot(left, up);
+
         var above = Vector4.Lerp(Dot(left, up), Dot(left + 1, up), across);
         return Vector4.Lerp(above, Vector4.Lerp(Dot(left, up + 1), Dot(left + 1, up + 1), across), down);
     }
