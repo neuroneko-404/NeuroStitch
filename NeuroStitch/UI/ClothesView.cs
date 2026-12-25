@@ -839,6 +839,10 @@ public sealed partial class ClothesView : IDisposable
         var text = new Rgba32(225, 222, 235, 255);
         var at = corner + new Vector2(12f * scale, height - 12f * scale - line);
         var least = Im.Font.CalculateSize("moves least"u8).X + 8f * scale;
+        // Dark behind it, so it can be read on every studio box.
+        var edge = new Vector2(6f, 4f) * scale;
+        var wide = least + bar.X + 8f * scale + Im.Font.CalculateSize("moves most"u8).X;
+        dl.Shape.RectangleFilled(at - edge, at + new Vector2(wide, line) + edge, new Rgba32(22, 18, 28, 215), 4f * scale);
         dl.Text(at, text, $"moves least");
         var start = at + new Vector2(least, (line - bar.Y) * 0.5f);
         for (var i = 0; i < steps; i++)

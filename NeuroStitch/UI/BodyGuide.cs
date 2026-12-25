@@ -89,7 +89,11 @@ public static class BodyGuide
                 var pink = new Rgba32(255, 145, 200, 255);
                 var name = $"{Length(tall)} tall";
                 dl.Shape.Line(new Vector2(left - 12f * scale, crown), new Vector2(left + 14f * scale, crown), pink, 2f * scale);
-                dl.Text(new Vector2(left + 18f * scale, crown - line * 0.5f), pink, name);
+                // Dark behind it, as pink letters are lost on a light or pink box.
+                var label = new Vector2(left + 18f * scale, crown - line * 0.5f);
+                var edge = new Vector2(4f, 1f) * scale;
+                dl.Shape.RectangleFilled(label - edge, label + Im.Font.CalculateSize(name) + edge, back, 3f * scale);
+                dl.Text(label, pink, name);
             }
         }
 
