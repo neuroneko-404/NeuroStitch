@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -145,6 +147,20 @@ public sealed class Paint
     /// <summary>How many bytes it takes.</summary>
     public long Size
         => _sizes.Sum(s => 8L * s.Colors.Length) + _glows.Sum(g => 4L * g.Length);
+
+    /// <summary>The largest size of this surface.</summary>
+    internal (int Width, int Height) LargestSize
+        => (_sizes[0].Width, _sizes[0].Height);
+
+    // Every size of it, for the graphics card.
+    internal IReadOnlyList<Array> ColorLevels
+        => _sizes.ConvertAll(s => (Array)s.Colors);
+
+    internal IReadOnlyList<Array> DetailLevels
+        => _sizes.ConvertAll(s => (Array)s.Details);
+
+    internal IReadOnlyList<Array> GlowLevels
+        => _glows.ConvertAll(g => (Array)g);
 
     /// <summary>Mixes a surface once.</summary>
     /// <param name="mix">Gives what is at a place of the texture, from 0 to 1.</param>

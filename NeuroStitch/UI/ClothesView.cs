@@ -610,7 +610,7 @@ public sealed partial class ClothesView : IDisposable
         var dl = Im.Window.DrawList;
         using (dl.PushClipRect(new global::ImSharp.Rectangle(min, max), true))
         {
-            dl.Shape.RectangleFilled(min, max, new Rgba32(22, 18, 28, 255), 4f * scale);
+            dl.Shape.RectangleFilled(min, max, _configuration.StudioColor, 4f * scale);
             if (_mesh != null && !_drawFailed)
             {
                 try

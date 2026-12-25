@@ -99,7 +99,7 @@ public sealed class MotionView(SculptLive live, ITextureProvider textures, Plugi
         var dl = Im.Window.DrawList;
         using (dl.PushClipRect(new global::ImSharp.Rectangle(min, max), true))
         {
-            dl.Shape.RectangleFilled(min, max, new Rgba32(22, 18, 28, 255), 4f * scale);
+            dl.Shape.RectangleFilled(min, max, configuration.StudioColor, 4f * scale);
             if (_motion != null)
                 DrawPicture(_motion, min, size);
         }

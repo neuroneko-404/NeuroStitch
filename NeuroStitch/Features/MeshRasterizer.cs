@@ -13,7 +13,7 @@ namespace NeuroStitch.Features;
 /// Draws grey triangles into an image and remembers the depth of every pixel, so the nearest surface always wins.
 /// Both sides of every triangle are drawn.
 /// </summary>
-public sealed class MeshRasterizer
+public sealed partial class MeshRasterizer
 {
     private uint[] _pixels = Array.Empty<uint>();
     private float[] _depths = Array.Empty<float>();
@@ -67,6 +67,10 @@ public sealed class MeshRasterizer
     /// <param name="facets">Show every triangle flat and with its edges, and without what is see-through.</param>
     public void Render(int width, int height, IReadOnlyList<(Vector3[] Corners, int[] Indices)> meshes, Vector3[]? colors = null, IReadOnlyList<ViewerModelPart?>? parts = null, IReadOnlyList<Vector3>? tints = null, bool facets = false, bool fine = true, bool quick = false, float size = 1f)
     {
+        _onCard = false;
+        if (GpuRasterizer.Usable && DrawOnCard(width, height, meshes, colors, parts, tints, facets))
+            return;
+
         (width, height) = (Math.Max(1, (int)MathF.Round(width * size)), Math.Max(1, (int)MathF.Round(height * size)));
         Width = width;
         Height = height;
@@ -276,7 +280,7 @@ public sealed class MeshRasterizer
 
     /// <summary>The depth of the nearest surface at a pixel, or null if there is nothing there.</summary>
     public float? DepthAt(int x, int y)
-        => x >= 0 && y >= 0 && (int)(x * _dots) < _wide && (int)(y * _dots) < _high && _depths[(int)(y * _dots) * _wide + (int)(x * _dots)] is var depth && float.IsFinite(depth) ? depth / _dots : null;
+        => _onCard ? CardDepthAt(x, y) : x >= 0 && y >= 0 && (int)(x * _dots) < _wide && (int)(y * _dots) < _high && _depths[(int)(y * _dots) * _wide + (int)(x * _dots)] is var depth && float.IsFinite(depth) ? depth / _dots : null;
 
     private static uint Pack(Vector3 color)
     {

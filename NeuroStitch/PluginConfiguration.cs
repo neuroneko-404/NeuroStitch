@@ -40,6 +40,12 @@ public sealed class PluginConfiguration
         /// <summary>Those use the largest textures there are, which takes a lot of memory.</summary>
         public bool LookInFullDetail { get; set; }
 
+        /// <summary>The 3D view is drawn on the graphics card, and not by the processor. Only in the dev build.</summary>
+        public bool DrawOnCard { get; set; }
+
+        /// <summary>The studio box behind the body: 0 the plugin's dark, 1 black, 2 white. Only in the dev build.</summary>
+        public int Studio { get; set; }
+
         /// <summary>Delete buttons work on the first click.</summary>
         public bool DeleteWithoutAsking
         {
@@ -102,6 +108,15 @@ public sealed class PluginConfiguration
     /// <summary>Whether the 3D views are in full color now.</summary>
     public bool ColorNow
         => IsDev && UISettings is { LookInColor: true, PolygonLook: 0 };
+
+    /// <summary>The color of the studio box behind the body in the 3D views.</summary>
+    public ImSharp.Rgba32 StudioColor
+        => (IsDev ? UISettings.Studio : 0) switch
+        {
+            1 => new ImSharp.Rgba32(0, 0, 0, 255),
+            2 => new ImSharp.Rgba32(245, 245, 245, 255),
+            _ => new ImSharp.Rgba32(22, 18, 28, 255),
+        };
 
     public UISettingsEntries UISettings
         => _saved.UI;

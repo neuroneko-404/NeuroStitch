@@ -40,6 +40,10 @@ public sealed class Plugin : IDalamudPlugin
             _ = _services.GetService<ImSharpDalamudContext>();
             _services.EnsureRequiredServices();
             _services.GetService<WindowManager>();
+            // Drawing on the graphics card is still only in the dev build.
+            var configuration = _services.GetService<PluginConfiguration>();
+            Features.GpuRasterizer.Failed = e => Logger.Problem($"Drawing on the graphics card stopped, the processor draws again: {e}");
+            Features.GpuRasterizer.Wanted = configuration.IsDev && configuration.UISettings.DrawOnCard;
             Logger.Information($"Neuro Stitch {MainWindow.Version} started");
         }
         catch (Exception ex)
@@ -51,5 +55,9 @@ public sealed class Plugin : IDalamudPlugin
     }
 
     public void Dispose()
-        => _services?.Dispose();
+    {
+        _services?.Dispose();
+        Features.GpuRasterizer.Wanted = false; // So a picture still being drawn does not open the card again.
+        Features.GpuRasterizer.Stop();
+    }
 }

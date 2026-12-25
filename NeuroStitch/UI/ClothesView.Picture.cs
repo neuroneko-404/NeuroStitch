@@ -448,6 +448,9 @@ public sealed partial class ClothesView
             _seams.Join(_looks.OfType<ViewerModelPart>().Distinct().ToList());
         canvas.Size = quick ? MeshRasterizer.QuickSize(scene.Width, scene.Height, 40) : 1f;
         canvas.Rasterizer.Render(scene.Width, scene.Height, _drawn, _colors, _looks, facets: look > 0, fine: fine, quick: quick, size: canvas.Size);
+        // The graphics card never makes the picture smaller, so it is not stretched back then.
+        if (canvas.Rasterizer.OnCard)
+            canvas.Size = 1f;
         canvas.Image = _textures.CreateFromRaw(RawImageSpecification.Rgba32(canvas.Rasterizer.Width, canvas.Rasterizer.Height), canvas.Rasterizer.Pixels, "SculptViewer");
         (canvas.View, canvas.Detail) = (view, scene.Detail);
     }

@@ -54,6 +54,17 @@ public sealed class SeeThrough
         return around;
     }
 
+    /// <summary>The largest size of this texture.</summary>
+    internal (int Width, int Height) LargestSize
+        => (_sizes[0].Width, _sizes[0].Height);
+
+    // Every size of it, for the graphics card.
+    internal IReadOnlyList<Array> ShownLevels
+        => _sizes.ConvertAll(s => (Array)s.Shown);
+
+    internal IReadOnlyList<Array> LineLevels
+        => _lines.ConvertAll(l => (Array)l);
+
     /// <summary>Also makes smaller and smaller versions of the texture, for models that are far away in the view.</summary>
     private SeeThrough(int width, int height, byte[] shown, byte[] lines)
     {

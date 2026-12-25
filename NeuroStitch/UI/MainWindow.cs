@@ -243,6 +243,18 @@ public sealed class MainWindow : LunaWindow, IDisposable
             Setting("Show it in full color", "The real textures of your mods, with your skin, hair, eyes and dyes. Off: a grey body, which loads quicker.", ui.LookInColor, on => ui.LookInColor = on, true, true);
             Setting("Full detail", "Small prints and skin stay sharp when you zoom in. Needs full color. Loads slower, and can take 2 GB of memory while you look at it.",
                 ui.LookInFullDetail, on => ui.LookInFullDetail = on, true, true);
+            Setting("Draw on the graphics card", "A faster 3D view, also in Edit clothes. Takes a little of the card while the view moves. Turn it off if anything looks wrong.",
+                ui.DrawOnCard, on =>
+                {
+                    ui.DrawOnCard = on;
+                    Features.GpuRasterizer.Failure = null;
+                    Features.GpuRasterizer.Wanted = on;
+                    if (!on)
+                        Features.GpuRasterizer.Stop();
+                }, true, true);
+            if (ui.DrawOnCard && Features.GpuRasterizer.Failure is { } failure)
+                NeuroStyle.Note($"It did not work, so the processor draws: {failure}");
+            DrawStudio();
             Im.Line.Spacing();
         }
 
@@ -256,6 +268,27 @@ public sealed class MainWindow : LunaWindow, IDisposable
         NeuroStyle.Section("Good to know", string.Empty, NeuroStyle.Choice);
         NeuroStyle.Note("Only trying it on? Press Take it off again in Edit clothes and your normal clothes are back.");
         NeuroStyle.Note($"Saved in a mod? Then it stays, also without this plugin. To get the original back, press Undo saves, or open that mod in Penumbra and pick {Features.Sculpt.ModOptionWriter.Off} under \"{Features.Sculpt.ModOptionWriter.GroupName}\".");
+    }
+
+    /// <summary>The color of the box behind the body.</summary>
+    private void DrawStudio()
+    {
+        string[] names = ["Dark", "Black", "White"];
+        var ui = _configuration.UISettings;
+        NeuroStyle.Note("Studio behind the body. White shows dark clothes best, black shows light clothes best.");
+        Im.Item.SetNextWidth(220f * ImGuiHelpers.GlobalScale);
+        using var combo = Im.Combo.Begin("##studio"u8, names[Math.Clamp(ui.Studio, 0, 2)]);
+        if (!combo)
+            return;
+
+        for (var i = 0; i < names.Length; i++)
+        {
+            if (!Im.Selectable(names[i], i == ui.Studio))
+                continue;
+
+            ui.Studio = i;
+            _configuration.Save();
+        }
     }
 
     /// <summary>Centimeters, or feet and inches.</summary>
