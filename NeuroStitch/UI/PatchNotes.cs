@@ -10,19 +10,13 @@ public static class PatchNotes
 
     public static readonly string[] Lines =
     [
-        "New page Idles & dances: put the idle or dance of a mod on any other one, and pick in Penumbra which it plays.",
-        "New page Item & race: put a copy of a whole mod on another item, also only free ones, or make it work for more races.",
-        "New page Undo saves: every save is listed, and one click puts the mod back. The last 10 saves of each mod are kept.",
-        "The pages are in a menu on the left, and you can make it small for more room.",
-        "Edit clothes: new brushes Puff, Crease, Pinch, Flatten and Protect. Shift smooths, Ctrl does the opposite, Ctrl+scroll changes the size.",
-        "Edit clothes: only the piece you change is shown, parts have readable names, sizes are in a short list, and Save is always in view.",
-        "3D view: more poses, also the Vitruvian Man with the circle and square, and a ruler in centimeters that counts the height of your character.",
-        "Stitch: see how many of the 10 materials an item uses, with a warning before you stitch. Pieces with the same material share it, so more fits.",
-        "Stitch: the list is shorter, the size can be picked there too, and Undo and Redo are above the picture.",
-        "Merge mods: choose on the left, see everything you get on the right. You can search, and toggles that do nothing are hidden.",
-        "Settings: every choice has an explanation, and Copy problem helps you to report what went wrong, without your name in it.",
-        "Fixed: some items could not be found under Lands on, and versions for other bodies were sometimes left out when merging.",
-        "The license is AGPL-3.0.",
+        "Idles & dances: put the idle or dance of a mod on any other one, and pick in Penumbra which it plays.",
+        "Item & race: put a copy of a whole mod on another item, or make it work for more races.",
+        "Undo saves: one click puts a mod back. The last 10 saves of each mod are kept.",
+        "Edit clothes: new brushes Puff, Crease, Pinch, Flatten and Protect, and only the piece you change is shown.",
+        "3D view: more poses, and a ruler next to your body.",
+        "Stitch: see how many of the 10 materials an item uses, before you stitch.",
+        "Merge mods: choose on the left, see everything you get on the right.",
     ];
 
     /// <summary>Whether these notes have to be shown now. Asking marks them as read, so they never come a second time.</summary>
