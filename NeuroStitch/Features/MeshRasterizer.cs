@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -95,7 +96,9 @@ public sealed class MeshRasterizer
         var strips = Math.Clamp(Height / (fine ? 16 : 32), 1, workers * 5);
         FindRows(meshes, strips);
         _paints = parts?.Select(p => p?.Paints).ToArray() ?? [];
-        Parallel.For(0, strips, new ParallelOptions { MaxDegreeOfParallelism = workers }, strip =>
+        // One strip at a time: in fixed blocks, a worker with the full strips of the body is still busy while the others are done.
+        var inTurn = Partitioner.Create(Enumerable.Range(0, strips), EnumerablePartitionerOptions.NoBuffering);
+        Parallel.ForEach(inTurn, new ParallelOptions { MaxDegreeOfParallelism = workers }, strip =>
         {
             var top = Height * strip / strips * _fine;
             var bottom = Height * (strip + 1) / strips * _fine;
