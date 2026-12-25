@@ -36,18 +36,31 @@ public static class BodyGuide
     // The boxes that can be behind a body, in the order the button goes through them.
     private static readonly (int Studio, string Name)[] Studios = [(0, "Dark"), (5, "Grey gradient"), (6, "Purple night"), (7, "Cotton candy")];
 
-    /// <summary>The button that goes through the boxes behind the body. It is as high as the other buttons in its row.</summary>
-    /// <returns>The box to show from now on, or null if it was not clicked.</returns>
+    /// <summary>The button with the list of boxes behind the body. It is as high as the other buttons in its row.</summary>
+    /// <returns>The box that was picked from the list, or null if none was.</returns>
     public static int? StudioButton(int now, float height, bool isDev)
     {
         // Cotton candy is for the dev build only.
         var offered = Studios.Where(s => isDev || s.Studio != 7).ToArray();
         var at = Math.Max(0, Array.FindIndex(offered, s => s.Studio == now));
-        var clicked = NeuroStyle.Button(string.Empty, "studio", NeuroStyle.View, new Vector2(30f * ImGuiHelpers.GlobalScale, height));
+        if (NeuroStyle.Button(string.Empty, "studio", NeuroStyle.View, new Vector2(30f * ImGuiHelpers.GlobalScale, height)))
+            Im.Popup.Open("##studiomenu"u8);
         var bounds = Im.Item.Bounds;
         NeuroStyle.Icon(FontAwesomeIcon.Palette, (bounds.Minimum + bounds.Maximum) * 0.5f, NeuroStyle.View);
-        CtrlHelper.AddHoverText($"Background: {offered[at].Name}. Click for the next one.");
-        return clicked ? offered[(at + 1) % offered.Length].Studio : null;
+        CtrlHelper.AddHoverText($"Background: {offered[at].Name}");
+
+        using var menu = Im.Popup.Begin("##studiomenu"u8);
+        if (!menu)
+            return null;
+
+        int? picked = null;
+        for (var i = 0; i < offered.Length; i++)
+        {
+            if (Im.Selectable(offered[i].Name, i == at))
+                picked = offered[i].Studio;
+        }
+
+        return picked;
     }
 
     /// <summary>Centimeters, or feet and inches, along the left and the bottom of a 3D view, and at the mouse.</summary>
