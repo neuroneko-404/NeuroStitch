@@ -33,6 +33,21 @@ public static class BodyGuide
         return clicked;
     }
 
+    // The boxes that can be behind a body, in the order the button goes through them.
+    private static readonly (int Studio, string Name)[] Studios = [(0, "Dark"), (5, "Grey gradient"), (6, "Purple night"), (7, "Cotton candy")];
+
+    /// <summary>The button that goes through the boxes behind the body. It is as high as the other buttons in its row.</summary>
+    /// <returns>The box to show from now on, or null if it was not clicked.</returns>
+    public static int? StudioButton(int now, float height)
+    {
+        var at = Math.Max(0, Array.FindIndex(Studios, s => s.Studio == now));
+        var clicked = NeuroStyle.Button(string.Empty, "studio", NeuroStyle.View, new Vector2(30f * ImGuiHelpers.GlobalScale, height));
+        var bounds = Im.Item.Bounds;
+        NeuroStyle.Icon(FontAwesomeIcon.Palette, (bounds.Minimum + bounds.Maximum) * 0.5f, NeuroStyle.View);
+        CtrlHelper.AddHoverText($"Background: {Studios[at].Name}. Click for the next one.");
+        return clicked ? Studios[(at + 1) % Studios.Length].Studio : null;
+    }
+
     /// <summary>Centimeters, or feet and inches, along the left and the bottom of a 3D view, and at the mouse.</summary>
     /// <param name="zero">Where the ground between the feet is on the screen.</param>
     /// <param name="perCm">How many pixels a centimeter is.</param>
