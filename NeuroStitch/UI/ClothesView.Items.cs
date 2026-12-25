@@ -129,6 +129,7 @@ public sealed partial class ClothesView
         {
             var item = new SculptItem { Mod = folder, Name = name };
             var answer = _live.DeleteFromMod(sources, item, fit);
+            FitDeleted(folder, fit);
             _modFits.Remove(folder);
             _modSwitches.Remove(folder);
             return answer;
@@ -912,7 +913,11 @@ public sealed partial class ClothesView
         {
             using var id = Im.Id.Push(name);
             if (DeleteButton("Delete", $"fit{preset.Id}{name}", new Vector2(60f * ImGuiHelpers.GlobalScale, 0)))
+            {
                 ChangeMod(item, () => _live.DeleteFromMod(_sources!, item, name));
+                FitDeleted(item.Mod, name);
+            }
+
             CtrlHelper.AddHoverText("Deletes this version from the mod: click twice, or Ctrl+click.\nThe rest of the mod stays.");
             Im.Line.Same();
             var on = fits.On == name;
@@ -945,9 +950,19 @@ public sealed partial class ClothesView
         _modFits.Remove(mod);
         _mods.Remove(mod);
         _modSwitches.Remove(mod);
+        // What is in the view may not be in the mod any more, so it counts as not saved, or closing would throw it away without a word.
+        foreach (var preset in _clothes.Presets.Where(c => c.Item.Mod == mod).ToList())
+            Save(preset);
         if (OpenClothes.Any(c => c.Item.Mod == mod))
             LoadItems(true);
         FindModsWithFits();
+    }
+
+    /// <summary>A version was deleted from a mod. Clothes that were saved in it are not in the mod any more, so they are kept.</summary>
+    private void FitDeleted(string mod, string fit)
+    {
+        foreach (var preset in _clothes.Presets.Where(c => c.Item.Mod == mod && SculptLive.OptionName(c) == fit).ToList())
+            Save(preset);
     }
 
     /// <summary>Does something with the saves in a mod, tells what came of it, and reads them again.</summary>
@@ -1214,7 +1229,9 @@ public sealed partial class ClothesView
 
             // Another save of the same mod can still use them.
             dropped.ExceptWith(OthersToggles(preset));
-            _itemMessage = before + _live.AddToMod(sources, preset, models, switches, dropped, hiddenHere);
+            // Not those with changes for another size only: these stay in the mod.
+            var original = pieces.Where(p => !item.Changes(p.Key) && !ModOptionWriter.IsOurs(p.Source.File)).Select(p => p.Source.GamePath).ToList();
+            _itemMessage = before + _live.AddToMod(sources, preset, models, original, switches, dropped, hiddenHere);
             _modFits.Remove(item.Mod);
             _mods.Remove(item.Mod);
             _modSwitches.Remove(item.Mod);

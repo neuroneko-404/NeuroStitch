@@ -441,13 +441,14 @@ public sealed class SculptLive : IDisposable
     }
 
     /// <summary>Saves pieces into their mod as a new option, and turns that option on.</summary>
+    /// <param name="original">Game paths of pieces without changes, see <see cref="ModOptionWriter.Add"/>.</param>
     /// <param name="hidden">Toggles that are ticked right away, because their part is hidden here.</param>
     /// <returns>What to tell the user.</returns>
-    public string AddToMod(Sources sources, ClothesPreset clothes, Dictionary<string, byte[]> models, IReadOnlyList<PartSwitch> switches, IReadOnlySet<string> dropped, IReadOnlySet<string> hidden)
+    public string AddToMod(Sources sources, ClothesPreset clothes, Dictionary<string, byte[]> models, IReadOnlyCollection<string> original, IReadOnlyList<PartSwitch> switches, IReadOnlySet<string> dropped, IReadOnlySet<string> hidden)
     {
         var (item, option) = (clothes.Item, OptionName(clothes));
         using var undo = Remember(sources, item, $"Saved \"{option}\"");
-        ModOptionWriter.Add(Path.Combine(sources.ModFolder, item.Mod), option, models, Backups);
+        ModOptionWriter.Add(Path.Combine(sources.ModFolder, item.Mod), option, models, Backups, original);
         var ticked = TickedSwitches(sources, item);
         ticked.UnionWith(hidden);
         var left = ModOptionWriter.AddSwitches(Path.Combine(sources.ModFolder, item.Mod), switches, dropped, Backups);

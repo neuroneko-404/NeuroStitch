@@ -31,12 +31,13 @@ public static class ModOptionWriter
     /// <param name="option">The name of the option. If it exists already, its models are replaced.</param>
     /// <param name="models">The changed model for every game path.</param>
     /// <param name="backups">Where to keep the old list of options.</param>
-    public static void Add(string mod, string option, IReadOnlyDictionary<string, byte[]> models, string backups)
+    /// <param name="original">Game paths that have no changes any more. If the option has a model for them from an earlier save, it goes.</param>
+    public static void Add(string mod, string option, IReadOnlyDictionary<string, byte[]> models, string backups, IReadOnlyCollection<string>? original = null)
     {
         if (option.Equals(Off, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("This name is taken.", nameof(option));
 
-        Changing(mod, backups, () => AddModels(mod, option, models, backups));
+        Changing(mod, backups, () => AddModels(mod, option, models, original ?? [], backups));
     }
 
     /// <summary>Runs a change to the options of a mod. When it goes wrong halfway, the toggles that were in the mod keep working.</summary>
@@ -63,7 +64,7 @@ public static class ModOptionWriter
     }
 
     /// <summary>Writes the models into the mod and adds the option, or replaces one with the same name. First the files, then the list, so a list never points to files that are not there.</summary>
-    private static void AddModels(string mod, string option, IReadOnlyDictionary<string, byte[]> models, string backups)
+    private static void AddModels(string mod, string option, IReadOnlyDictionary<string, byte[]> models, IReadOnlyCollection<string> original, string backups)
     {
         var (meta, together, groupFiles, groups) = Open(mod);
         var metaFile = Path.Combine(mod, "meta.json");
@@ -124,6 +125,14 @@ public static class ModOptionWriter
             if ((string?)files[gamePath] is { } old)
                 replaced.Add(old);
             files[gamePath] = relative.Replace('/', '\\');
+        }
+
+        // A piece that was put back to how the mod had it may not keep what was saved for it before.
+        foreach (var gamePath in original.Where(p => !models.ContainsKey(p)))
+        {
+            if ((string?)files[gamePath] is { } old)
+                replaced.Add(old);
+            files.Remove(gamePath);
         }
 
         Backup(mod, file, backups);

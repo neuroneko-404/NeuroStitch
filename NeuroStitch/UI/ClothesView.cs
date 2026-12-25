@@ -320,7 +320,7 @@ public sealed partial class ClothesView : IDisposable
         foreach (var undo in (ReadOnlySpan<bool>)[true, false])
         {
             var can = moves ? (undo ? _moves : _undoneMoves).Count > 0 : Target is { } shape && (undo ? shape.CanUndo : shape.CanRedo);
-            if (NeuroStyle.IconButton(undo ? "undo" : "redo", undo ? FontAwesomeIcon.Undo : FontAwesomeIcon.Redo, size, _loading || _painting || _moving || !can))
+            if (NeuroStyle.IconButton(undo ? "undo" : "redo", undo ? FontAwesomeIcon.Undo : FontAwesomeIcon.Redo, size, _loading || _painting || _moving || !moves && _loadingItems || !can))
             {
                 if (moves)
                 {
