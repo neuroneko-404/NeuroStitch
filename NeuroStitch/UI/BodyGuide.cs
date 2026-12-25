@@ -52,14 +52,11 @@ public static class BodyGuide
         var (left, bottom) = (min.X + width, max.Y - RulerHeight);
         var (back, tick, text) = (new Rgba32(22, 18, 28, 215), new Rgba32(200, 200, 230, 150), new Rgba32(235, 235, 255, 230));
 
-        // The strips of the ruler are see-through, so the circle and square still show behind the marks.
-        var strip = new Rgba32(22, 18, 28, 135);
-
         // From above or below, heights say nothing.
         var heights = tilt > 0.5f;
         if (heights)
         {
-            dl.Shape.RectangleFilled(min, new Vector2(left, max.Y), strip);
+            dl.Shape.RectangleFilled(min, new Vector2(left, max.Y), back);
             var (step, every) = Steps(perMarkUp, line * 1.6f);
             for (var i = (int)MathF.Ceiling((zero.Y - bottom) / perMarkUp / step); i * step * perMarkUp <= zero.Y - min.Y; i++)
             {
@@ -71,7 +68,7 @@ public static class BodyGuide
             }
         }
 
-        dl.Shape.RectangleFilled(new Vector2(min.X, bottom), max, strip);
+        dl.Shape.RectangleFilled(new Vector2(min.X, bottom), max, back);
         var (sideStep, sideEvery) = Steps(perMark, width);
         for (var i = (int)MathF.Ceiling((left - zero.X) / perMark / sideStep); i * sideStep * perMark <= max.X - zero.X; i++)
         {
@@ -97,7 +94,15 @@ public static class BodyGuide
                 var far = new Vector2(MathF.Max(left - scale, corner.X + wide + 4f * scale), crown + line * 0.5f + scale);
                 dl.Shape.Line(new Vector2(far.X, crown), new Vector2(left + 14f * scale, crown), pink, 2f * scale);
                 dl.Shape.RectangleFilled(corner, far, pink, 3f * scale);
-                dl.Text(new Vector2(MathF.Round((corner.X + far.X - wide) * 0.5f), crown - line * 0.5f), new Rgba32(22, 18, 28, 255), name);
+                var dark = new Rgba32(22, 18, 28, 255);
+                dl.Text(new Vector2(MathF.Round((corner.X + far.X - wide) * 0.5f), crown - line * 0.5f), dark, name);
+                // The marks of the ruler go on over the tag, so none of them is missing.
+                var (step, every) = Steps(perMarkUp, line * 1.6f);
+                for (var i = (int)MathF.Ceiling((zero.Y - far.Y) / perMarkUp / step); i * step * perMarkUp <= zero.Y - corner.Y; i++)
+                {
+                    var y = zero.Y - i * step * perMarkUp;
+                    dl.Shape.Line(new Vector2(left - (i % every == 0 ? 8f : 4f) * scale, y), new Vector2(left, y), dark, 1f);
+                }
             }
         }
 
