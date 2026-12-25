@@ -145,6 +145,14 @@ public sealed partial class ClothesView
         }
     }
 
+    /// <summary>Whether something of these clothes is gone when they are put away, as it is not saved in the mod.</summary>
+    private bool IsUnsaved(ClothesPreset preset)
+    {
+        var item = preset.Item;
+        var inMod = item.Mod.Length > 0 && _sources != null;
+        return item.IsChanged && (!inMod || !preset.SavedOnce || preset.ChangedSince || FitsOf(item)?.Options.Contains(SculptLive.OptionName(preset)) != true);
+    }
+
     /// <summary>Opens or closes a mod in the view, and remembers that for the next start.</summary>
     private void Open(ClothesPreset preset, bool open)
     {
@@ -1221,7 +1229,11 @@ public sealed partial class ClothesView
                 models[piece.Source.GamePath] = changed;
             }
 
-            if (models.Count == 0)
+            // Not those with changes for another size only: these stay in the mod.
+            var original = pieces.Where(p => !item.Changes(p.Key) && !ModOptionWriter.IsOurs(p.Source.File)).Select(p => p.Source.GamePath).ToList();
+            // With nothing changed anymore, saving still takes what was saved before out of the version.
+            var takesOut = preset.SavedOnce && original.Count > 0 && FitsOf(item)?.Options.Contains(SculptLive.OptionName(preset)) == true;
+            if (models.Count == 0 && !takesOut)
             {
                 _itemMessage = "There is nothing to save into the mod: your changes are for another size or option of it. Pick that size again to save it.";
                 return false;
@@ -1229,15 +1241,17 @@ public sealed partial class ClothesView
 
             // Another save of the same mod can still use them.
             dropped.ExceptWith(OthersToggles(preset));
-            // Not those with changes for another size only: these stay in the mod.
-            var original = pieces.Where(p => !item.Changes(p.Key) && !ModOptionWriter.IsOurs(p.Source.File)).Select(p => p.Source.GamePath).ToList();
             _itemMessage = before + _live.AddToMod(sources, preset, models, original, switches, dropped, hiddenHere);
             _modFits.Remove(item.Mod);
             _mods.Remove(item.Mod);
             _modSwitches.Remove(item.Mod);
             LoadItems(true);
             FindModsWithFits();
-            (preset.SavedOnce, preset.ChangedSince) = (true, false);
+            foreach (var piece in pieces.Where(p => models.ContainsKey(p.Source.GamePath)))
+                preset.Written[piece.ShapeKey] = preset.Signature(piece.ShapeKey);
+            // Changes of a size that is not picked now are not in the mod yet, so closing still has to ask.
+            var waiting = item.Shapes.Keys.Concat(item.Off.Keys).Any(k => preset.Written.GetValueOrDefault(k) != preset.Signature(k));
+            (preset.SavedOnce, preset.ChangedSince) = (true, waiting);
             _clothes.Save(preset);
             return true;
         }
@@ -1451,7 +1465,9 @@ public sealed partial class ClothesView
                 _logger.Problem($"Loading clothes in the sculpt view failed: {ex}");
             }
 
-            _loadedItems = new LoadedItems(run, pieces, mods, problems.Count == 0 ? message : $"Note: {string.Join(", ", problems.Take(3))}.");
+            // A newer load can be done already. An old one that comes late must not take its place.
+            if (run == _itemRun)
+                _loadedItems = new LoadedItems(run, pieces, mods, problems.Count == 0 ? message : $"Note: {string.Join(", ", problems.Take(3))}.");
         });
     }
 

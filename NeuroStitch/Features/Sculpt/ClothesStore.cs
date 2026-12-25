@@ -21,6 +21,14 @@ public sealed class ClothesPreset
 
     /// <summary>Something was changed after that.</summary>
     public bool ChangedSince { get; set; }
+
+    /// <summary>What was saved in the mod of each model, under the names of <see cref="SculptItem.Shapes"/> and <see cref="SculptItem.Off"/>.
+    /// Only the size that is loaded is saved, so the others have to be remembered as not saved.</summary>
+    public Dictionary<string, string> Written { get; set; } = new();
+
+    /// <summary>How one model is changed now, to compare with what was saved of it.</summary>
+    public string Signature(string key)
+        => $"{Item.Shapes.GetValueOrDefault(key)}|{string.Join(',', Item.Off.GetValueOrDefault(key)?.Order() ?? Enumerable.Empty<string>())}";
 }
 
 /// <summary>
@@ -140,7 +148,7 @@ public sealed class ClothesStore
         if (!Presets.Contains(preset))
             return;
 
-        var copy = new ClothesPreset { Version = preset.Version, Id = preset.Id, Name = preset.Name, Item = preset.Item.Copy(), FitName = preset.FitName, SavedOnce = preset.SavedOnce, ChangedSince = preset.ChangedSince };
+        var copy = new ClothesPreset { Version = preset.Version, Id = preset.Id, Name = preset.Name, Item = preset.Item.Copy(), FitName = preset.FitName, Written = new(preset.Written), SavedOnce = preset.SavedOnce, ChangedSince = preset.ChangedSince };
         lock (_waiting)
         {
             _waiting[preset.Id] = copy;

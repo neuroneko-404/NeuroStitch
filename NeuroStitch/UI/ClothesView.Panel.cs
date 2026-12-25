@@ -216,7 +216,8 @@ public sealed partial class ClothesView
         Step(inMod ? "4. Save" : "4. Try it on");
         if (inMod)
         {
-            using (Im.Disabled(!ready || !item.IsChanged))
+            // Also after everything was taken back since the last save: saving then takes it out of the mod.
+            using (Im.Disabled(!ready || !item.IsChanged && !(preset.SavedOnce && preset.ChangedSince)))
             {
                 // A version from before is not in the view, so saving would replace it with only what was changed now.
                 var old = SculptLive.OptionName(preset);
@@ -290,7 +291,7 @@ public sealed partial class ClothesView
         }
         CtrlHelper.AddHoverText("Takes back everything you did to this mod: brush changes, moved and hidden parts. Click twice.\nWhat you already saved in the mod stays there.");
 
-        var unsaved = item.IsChanged && (!inMod || !preset.SavedOnce || preset.ChangedSince || FitsOf(item)?.Options.Contains(SculptLive.OptionName(preset)) != true);
+        var unsaved = IsUnsaved(preset);
         var asking = _sure.Id == $"away{preset.Id}" && Environment.TickCount64 < _sure.Until;
         if (NeuroStyle.Button(asking ? "Close without saving?" : "Close this mod", "putaway", asking ? NeuroStyle.Selected : NeuroStyle.Choice, WideButton(1)))
         {

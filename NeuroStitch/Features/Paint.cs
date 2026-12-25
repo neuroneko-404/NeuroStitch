@@ -35,7 +35,33 @@ public sealed record Pixels(int Width, int Height, byte[] Data)
         var bytes = file[start..(next > start && next <= file.Length ? next : file.Length)];
         var data = TextureBuffer.FromTextureFormat(TexFile.Attribute.TextureType2D, format, width, height, 1, [bytes.Length], bytes, PlatformId.Win32)
             .Filter(0, 0, TexFile.TextureFormat.B8G8R8A8).RawData;
-        return data.Length < width * height * 4 ? null : new Pixels(width, height, data);
+        if (data.Length < width * height * 4)
+            return null;
+
+        // Some big textures have no smaller copy of their own. Those are made smaller here, or they take far too much memory.
+        while (Math.Max(width, height) > most && width > 1 && height > 1)
+        {
+            data = Halve(data, width, height);
+            (width, height) = (width / 2, height / 2);
+        }
+
+        return new Pixels(width, height, data);
+    }
+
+    /// <summary>The same picture at half the size: every four pixels become their average.</summary>
+    private static byte[] Halve(byte[] data, int width, int height)
+    {
+        var (w, h) = (width / 2, height / 2);
+        var half = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+        for (var x = 0; x < w; x++)
+        for (var c = 0; c < 4; c++)
+        {
+            var at = (y * 2 * width + x * 2) * 4 + c;
+            half[(y * w + x) * 4 + c] = (byte)((data[at] + data[at + 4] + data[at + width * 4] + data[at + width * 4 + 4] + 2) / 4);
+        }
+
+        return half;
     }
 
     /// <summary>The color at a place from 0 to 1, blended between the four pixels around it: red, green, blue and alpha.</summary>

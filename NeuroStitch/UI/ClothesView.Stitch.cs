@@ -158,9 +158,21 @@ public sealed partial class ClothesView
         foreach (var preset in OpenClothes)
         {
             using var id = Im.Id.Push(preset.Id.ToString());
-            if (NeuroStyle.Button("X", "away", NeuroStyle.Choice, new Vector2(26f * Im.Style.GlobalScale, 0)))
-                Open(preset, false);
-            CtrlHelper.AddHoverText("Puts this mod away. Nothing is deleted.");
+            var asking = _sure.Id == $"x{preset.Id}" && Environment.TickCount64 < _sure.Until;
+            if (NeuroStyle.Button(asking ? "Sure?" : "X", "away", asking ? NeuroStyle.Selected : NeuroStyle.Choice, new Vector2((asking ? 56f : 26f) * Im.Style.GlobalScale, 0)))
+            {
+                if (!IsUnsaved(preset) || NeuroStyle.SureToDelete(asking))
+                {
+                    _sure = default;
+                    Pick(null);
+                    Open(preset, false);
+                    // The list just changed.
+                    break;
+                }
+
+                _sure = ($"x{preset.Id}", Environment.TickCount64 + 4000);
+            }
+            CtrlHelper.AddHoverText("Puts this mod away. What you saved in the mod stays there.\nWith changes that are not saved in the mod, it asks first: those are gone then.");
             Im.Line.Same();
             Im.Cursor.FrameAlign();
             Im.Text(preset.Name);
