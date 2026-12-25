@@ -143,7 +143,10 @@ public sealed partial class BodyColors(IDalamudPluginInterface pi, IDataManager 
             // Xaela have a skin of their own.
             var hasOtherBody = question.Race is 1301 or 1401 && question.Worn.Customize.ElementAtOrDefault(4) == 12;
             var worn = question.Files.Keys.Where(IsMaterial).ToList();
-            // The body first, as you look at that the most.
+            // First all of it with small textures, which shows colors in a moment. Then the sharp ones take their place.
+            // In both, the body first, as you look at that the most.
+            var quick = new LookPainter.Memory();
+            foreach (var largest in (int[])[LookPainter.FirstLook, int.MaxValue])
             foreach (var mod in pieces.GroupBy(p => p.Files).OrderBy(g => g.Key != null))
             {
                 // Two mods can change the same file, so each one is read by itself. Skin always comes from your own body.
@@ -151,7 +154,7 @@ public sealed partial class BodyColors(IDalamudPluginInterface pi, IDataManager 
                 byte[]? ReadMod(string path)
                     => files != null && !path.Contains("/obj/body/", StringComparison.OrdinalIgnoreCase) && files.TryGetValue(path, out var file) ? ReadFile(file) : Read(path);
 
-                var painter = new LookPainter(ReadMod, question.Race, hasOtherBody, colors, isWet, question.IsFull, memory);
+                var painter = new LookPainter(ReadMod, question.Race, hasOtherBody, colors, isWet, question.IsFull, largest == int.MaxValue ? memory : quick, largest);
                 painter.PaintAll(mod.Select(piece => ModelOf(piece, question, worn)).ToList());
                 Interlocked.Increment(ref _version);
                 if (!painter.Missing.IsEmpty)

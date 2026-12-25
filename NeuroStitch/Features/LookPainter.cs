@@ -20,7 +20,8 @@ namespace NeuroStitch.Features;
 /// <param name="colors">Skin, hair, eyes and dyes.</param>
 /// <param name="shared">For painters that work on the same picture.</param>
 /// <param name="isFull">Textures as large as they are, up to 4096. That can take more than a gigabyte.</param>
-public sealed partial class LookPainter(Func<string, byte[]?> read, ushort race, bool hasOtherBody, LookColors colors, bool isWet, bool isFull = false, LookPainter.Memory? shared = null)
+/// <param name="largest">No texture larger than this, for a first quick look.</param>
+public sealed partial class LookPainter(Func<string, byte[]?> read, ushort race, bool hasOtherBody, LookColors colors, bool isWet, bool isFull = false, LookPainter.Memory? shared = null, int largest = int.MaxValue)
 {
     // How large the textures may be, and until how much memory in total. What comes after that gets the next smaller size.
     private static readonly (int Size, long Limit)[] Normal = [(2048, 450L << 20), (1024, 560L << 20)];
@@ -52,6 +53,9 @@ public sealed partial class LookPainter(Func<string, byte[]?> read, ushort race,
 
     private static StmFile<T>? Dyes<T>(byte[]? file) where T : unmanaged, IDyePack
         => file is { Length: > 0 } ? new StmFile<T>(file) : null;
+
+    /// <summary>How large the textures of the first look are: there in a moment, and then sharpened.</summary>
+    public const int FirstLook = 512;
 
     /// <summary>One model of the look.</summary>
     /// <param name="Slot">Where it is worn, in the order of the game: 0 to 9 for items, then hair, face and tail, and 16 for glasses. -1 for the body itself.</param>
@@ -168,6 +172,7 @@ public sealed partial class LookPainter(Func<string, byte[]?> read, ushort race,
             Interlocked.Add(ref _memory.Used, -needed);
         }
 
+        most = Math.Min(most, largest);
         var normal = Texture(ShpkFile.NormalSamplerId);
         var mask = Texture(ShpkFile.MaskSamplerId);
         var diffuse = Texture(ShpkFile.DiffuseSamplerId);
