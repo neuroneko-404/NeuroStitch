@@ -81,6 +81,15 @@ public sealed class ViewerModelPart
 
         if (Shades.Length != Positions.Length)
             Shades = new float[Positions.Length];
+        // Only for models that do not say themselves which way they face. See Turn.
+        if (Paints != null && Normals.Length != Positions.Length)
+        {
+            var facing = Facing.Length == Positions.Length ? Facing : new Vector3[Positions.Length];
+            for (var v = 0; v < facing.Length; v++)
+                facing[v] = normals[smooth[v]] is var n && n.Length() is > 1e-9f and var far ? n / far : Vector3.UnitZ;
+            Facing = facing;
+        }
+
         for (var v = 0; v < Shades.Length; v++)
         {
             var normal = normals[smooth[v]];
@@ -139,6 +148,18 @@ public sealed class ViewerModelPart
     /// <summary>The name of the material of every mesh.</summary>
     public Dictionary<int, string> Materials = new();
 
+    /// <summary>Which number the material of every mesh has in the file. Advanced dyes are saved by it.</summary>
+    public Dictionary<int, int> MaterialNumbers = new();
+
+    /// <summary>For every vertex the finished surface with all its colors, or null to draw it grey.</summary>
+    public Paint?[]? Paints;
+
+    /// <summary>Which way every corner faces in the viewer image. Only filled for models with <see cref="Paints"/>.</summary>
+    public Vector3[] Facing = Array.Empty<Vector3>();
+
+    /// <summary>A color for every corner to mix into <see cref="Paints"/>, such as for a part that is pointed at. Null for none.</summary>
+    public Vector3[]? Marks;
+
     /// <summary>For every vertex where its texture is see-through, or null if nothing is.</summary>
     public SeeThrough?[]? SeeThrough;
 
@@ -175,6 +196,24 @@ public sealed class ViewerModelPart
         }
 
         return total > 1e-4f ? sum / total : Vector3.Transform(position, fallback);
+    }
+
+    /// <summary>
+    /// Turns the directions that are saved in the model along with its bones. The maker smoothed those by hand, mostly on faces and necks,
+    /// and the game uses them too. Worked out from the triangles, the light shows hard shadows there.
+    /// </summary>
+    public void Turn(int vertex, Matrix4x4[] palette, bool[] available, in Matrix4x4 fallback)
+    {
+        var sum = Vector3.Zero;
+        for (var i = InfluenceStart[vertex]; i < InfluenceStart[vertex + 1]; i++)
+        {
+            if (available[InfluenceBones[i]])
+                sum += Vector3.TransformNormal(Normals[vertex], palette[InfluenceBones[i]]) * InfluenceWeights[i];
+        }
+
+        if (!(sum.Length() > 1e-9f))
+            sum = Vector3.TransformNormal(Normals[vertex], fallback);
+        Facing[vertex] = sum.Length() is > 1e-9f and var length && float.IsFinite(length) ? sum / length : Vector3.UnitZ;
     }
 
     /// <summary>The same as the other Skin, for single vertices. Null if the character has none of the vertex's bones.</summary>
@@ -1015,6 +1054,7 @@ public static partial class ModelMeshLoader
             Twins = twins,
             Meshes = meshes.ToArray(),
             Materials = meshes.Distinct().Where(m => mdl.Meshes[m].MaterialIndex < mdl.Materials.Length).ToDictionary(m => m, m => mdl.Materials[mdl.Meshes[m].MaterialIndex]),
+            MaterialNumbers = meshes.Distinct().ToDictionary(m => m, m => (int)mdl.Meshes[m].MaterialIndex),
             TriangleParts = triangleParts.ToArray(),
             PartNames = TellTailFromEars(mdl, first, partNames).ToArray(),
             Shapes = shapes,

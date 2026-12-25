@@ -32,6 +32,14 @@ public sealed class PluginConfiguration
         /// <summary>How the 3D view shows models: 0 is smooth, and every step more has fewer triangles.</summary>
         public int PolygonLook { get; set; }
 
+        // The next two are only for the dev build until about 1.0: see ColorNow.
+
+        /// <summary>The 3D views show the real colors and textures, and not a grey body. Edit clothes always stays grey.</summary>
+        public bool LookInColor { get; set; }
+
+        /// <summary>Those use the largest textures there are, which takes a lot of memory.</summary>
+        public bool LookInFullDetail { get; set; }
+
         /// <summary>Delete buttons work on the first click.</summary>
         public bool DeleteWithoutAsking
         {
@@ -88,6 +96,13 @@ public sealed class PluginConfiguration
     /// <summary>There were no settings yet, or the file is gone.</summary>
     public bool IsNew { get; }
 
+    /// <summary>Loaded from a folder of your own and not from a repository. What is not ready for everybody only shows there.</summary>
+    public bool IsDev { get; }
+
+    /// <summary>Whether the 3D views are in full color now.</summary>
+    public bool ColorNow
+        => IsDev && UISettings is { LookInColor: true, PolygonLook: 0 };
+
     public UISettingsEntries UISettings
         => _saved.UI;
 
@@ -98,6 +113,7 @@ public sealed class PluginConfiguration
     public PluginConfiguration(IDalamudPluginInterface pi, Logger logger)
     {
         _logger = logger;
+        IsDev = pi.IsDev;
         _file = Path.Combine(pi.GetPluginConfigDirectory(), "settings.json");
         try
         {

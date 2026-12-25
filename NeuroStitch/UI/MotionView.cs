@@ -9,11 +9,12 @@ using Penumbra.GameData.Enums;
 namespace NeuroStitch.UI;
 
 /// <summary>Your character in a window, that does an animation of a mod. The character in the game does not move.</summary>
-public sealed class MotionView(SculptLive live, ITextureProvider textures, Logger logger) : IDisposable
+public sealed class MotionView(SculptLive live, ITextureProvider textures, PluginConfiguration configuration, Logger logger) : IDisposable
 {
     private readonly PosedPicture<object> _picture = new("NeuroStitch motion");
     private readonly ViewerPartsMenu _menu = new() { ClothesShown = true };
     private readonly List<BoneNode> _nodes = [];
+    private readonly BodyColors _colors = live.NewColors();
 
     private List<ViewerModelPart> _parts = [];
     private List<(HeldWeapon Held, ViewerModelPart Part)> _weapons = [];
@@ -65,6 +66,7 @@ public sealed class MotionView(SculptLive live, ITextureProvider textures, Logge
     {
         var scale = ImGuiHelpers.GlobalScale;
         LoadBody();
+        _colors.Update(() => _parts.Concat(_weapons.Select(w => w.Part)).Select(p => new BodyColors.Piece(p)), live.OwnAddress, configuration.ColorNow, configuration.UISettings.LookInFullDetail);
         var key = $"{mod}|{animation.Number}|{_models}";
         // Too early, such as right after a teleport: look again in a moment.
         if (_problem == PapMotion.NotLoaded && Environment.TickCount64 > _again)
@@ -143,7 +145,7 @@ public sealed class MotionView(SculptLive live, ITextureProvider textures, Logge
             var view = ClothesView.MeshViewMatrix((_room.Low + _room.High) * 0.5f, _yaw, _pitch) * Matrix4x4.CreateScale(fit, -fit, fit)
                 * Matrix4x4.CreateTranslation(size.X * 0.5f + _pan.X, size.Y * 0.5f + _pan.Y, 0f);
             var (width, height) = (Math.Clamp((int)MathF.Ceiling(size.X), 1, 4096), Math.Clamp((int)MathF.Ceiling(size.Y), 1, 4096));
-            var key = HashCode.Combine(_time, _shown, view, width, height, _menu.Key, HashCode.Combine(_body, _weaponShown));
+            var key = HashCode.Combine(_time, _shown, view, width, height, _menu.Key, HashCode.Combine(_body, _weaponShown, _colors.Version));
             _picture.Update(textures, key, () =>
             {
                 var weapons = _weaponShown ? _weapons : [];
@@ -268,5 +270,8 @@ public sealed class MotionView(SculptLive live, ITextureProvider textures, Logge
     }
 
     public void Dispose()
-        => _picture.Dispose();
+    {
+        _picture.Dispose();
+        _colors.Dispose();
+    }
 }

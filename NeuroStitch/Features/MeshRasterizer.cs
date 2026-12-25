@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -17,8 +18,12 @@ public sealed class MeshRasterizer
     private float[] _depths = Array.Empty<float>();
     private uint[] _small = Array.Empty<uint>();
 
+    // Which triangle is at every dot, for a quick picture: the number of its mesh and its own. 0 for none, or one that has its color already.
+    private uint[] _owners = Array.Empty<uint>();
+
     // How many dots are drawn next to each other for every pixel, and the size of the picture in those dots.
     private int _fine = 1;
+    private bool _quick;
     private int _wide;
     private int _high;
 
@@ -28,6 +33,13 @@ public sealed class MeshRasterizer
     /// <summary>Whether this computer draws a fine picture in this time, in ms. A view that stands still always gets a fine one, however long it takes.</summary>
     public static bool FineFits(double most)
         => Volatile.Read(ref _fineTime) < most || Environment.TickCount64 - Volatile.Read(ref _fineAt) > 15000;
+
+    private static double _quickTime;
+    private static long _quickAt;
+
+    /// <summary>The same for a quick picture with four dots for every pixel.</summary>
+    public static bool QuickFits(double most)
+        => Volatile.Read(ref _quickTime) < most || Environment.TickCount64 - Volatile.Read(ref _quickAt) > 15000;
 
     public int Width { get; private set; }
     public int Height { get; private set; }
@@ -40,8 +52,9 @@ public sealed class MeshRasterizer
     /// <param name="parts">The model of every mesh or null, to paint its eyes and leave out what is see-through on its textures.</param>
     /// <param name="tints">A color (0 to 1) to mix into every mesh, or zero to leave it grey.</param>
     /// <param name="fine">Four dots for every pixel, so thin hair and the edges have no steps. Takes longer.</param>
+    /// <param name="quick">Dots of the same triangle in one pixel share their color. For real colors, while the view is turned.</param>
     /// <param name="facets">Show every triangle flat and with its edges, and without what is see-through.</param>
-    public void Render(int width, int height, IReadOnlyList<(Vector3[] Corners, int[] Indices)> meshes, Vector3[]? colors = null, IReadOnlyList<ViewerModelPart?>? parts = null, IReadOnlyList<Vector3>? tints = null, bool facets = false, bool fine = true)
+    public void Render(int width, int height, IReadOnlyList<(Vector3[] Corners, int[] Indices)> meshes, Vector3[]? colors = null, IReadOnlyList<ViewerModelPart?>? parts = null, IReadOnlyList<Vector3>? tints = null, bool facets = false, bool fine = true, bool quick = false)
     {
         Width = width;
         Height = height;
@@ -54,6 +67,12 @@ public sealed class MeshRasterizer
             _pixels = new uint[width * height];
             _depths = new float[width * height];
         }
+
+        // The numbers of the meshes and triangles have to fit.
+        quick = quick && !facets && parts != null && meshes.Count < 255 && meshes.All(m => m.Indices.Length / 3 < 1 << 24);
+        if (quick && _owners.Length < width * height)
+            _owners = new uint[width * height];
+        _quick = quick;
 
         if (_fine > 1 && _small.Length < Width * Height)
             _small = new uint[Width * Height];
@@ -69,10 +88,16 @@ public sealed class MeshRasterizer
             var bottom = Height * (strip + 1) / strips * _fine;
             Array.Clear(_pixels, top * width, (bottom - top) * width);
             Array.Fill(_depths, float.NegativeInfinity, top * width, (bottom - top) * width);
-            for (var m = 0; m < meshes.Count; m++)
+            if (quick)
+                Array.Clear(_owners, top * width, (bottom - top) * width);
+            foreach (var bin in _bins)
             {
+                var (from, to) = (bin.Starts[strip], bin.Starts[strip + 1]);
+                if (from == to)
+                    continue;
+
+                var m = bin.Mesh;
                 var (corners, indices) = meshes[m];
-                var rows = _rows[m];
                 var part = parts?[m];
                 var eye = part?.Eyes;
                 var tint = tints?[m] ?? default;
@@ -80,13 +105,18 @@ public sealed class MeshRasterizer
                 var (thin, places) = (facets ? null : part?.SeeThrough, part?.Texture);
                 // Strands of fur stand every way, also sideways to the view. Full light and shadow would turn short fur into dark speckles.
                 var fur = part?.Kind is "Ear" or "Tail";
+                var paints = !facets && part?.Paints is { } all && all.Length == corners.Length && part.Facing.Length == corners.Length ? all : null;
                 var shades = !facets && part != null && part.Shades.Length == corners.Length ? part.Shades : null;
-                for (var t = 0; t + 2 < indices.Length; t += 3)
+                for (var n = from; n < to; n++)
                 {
-                    if (rows[t / 3] is var (first, last) && (strip < first || strip > last))
-                        continue;
-
+                    var t = bin.Triangles[n] * 3;
                     var (a, b, c) = (indices[t], indices[t + 1], indices[t + 2]);
+                    if (paints?[a] is { } paint && places![a].X + places[b].X + places[c].X is var spot && float.IsFinite(spot))
+                    {
+                        DrawPainted(corners[a], corners[b], corners[c], (places[a], places[b], places[c]), (part!.Facing[a], part.Facing[b], part.Facing[c]), paint, MarkOf(part, a, b, c, tint), top, bottom, quick ? (uint)(m + 1) << 24 | (uint)(t / 3) : 0);
+                        continue;
+                    }
+
                     var light = shades == null ? default : new Vector3(shades[a], shades[b], shades[c]);
                     if (eye != null && eye[a].X + eye[b].X + eye[c].X is var known && !float.IsNaN(known))
                         DrawTriangle(corners[a], corners[b], corners[c], top, bottom, false, new Vector3(eye[a], 0f), new Vector3(eye[b], 0f), new Vector3(eye[c], 0f), true, light: light, tint: tint, lines: facets, toneA: tones?[a] ?? default, toneB: tones?[b] ?? default, toneC: tones?[c] ?? default);
@@ -103,6 +133,8 @@ public sealed class MeshRasterizer
                 }
             }
 
+            if (quick)
+                ColorOwners(meshes, parts!, tints, top, bottom);
             if (_fine > 1)
                 Shrink(top / _fine, bottom / _fine);
         });
@@ -112,6 +144,14 @@ public sealed class MeshRasterizer
 
         // One slow picture says little.
         var took = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        if (quick)
+        {
+            var last = Volatile.Read(ref _quickTime);
+            Volatile.Write(ref _quickTime, last == 0 ? took : last + (took - last) * 0.3);
+            Volatile.Write(ref _quickAt, Environment.TickCount64);
+            return;
+        }
+
         var before = Volatile.Read(ref _fineTime);
         Volatile.Write(ref _fineTime, before == 0 ? took : before + (took - before) * 0.3);
         Volatile.Write(ref _fineAt, Environment.TickCount64);
@@ -141,43 +181,80 @@ public sealed class MeshRasterizer
         }
     }
 
-    // For every triangle of every mesh the first and last strip it can be in, so not every worker has to look at all of them.
-    private readonly List<(byte First, byte Last)[]> _rows = new();
+    /// <summary>Some triangles that follow each other in a mesh, sorted by the strips they are in.</summary>
+    private sealed class Bin
+    {
+        public int Mesh;
+        public int From;
+        public int To;
+        public (byte First, byte Last)[] Rows = [];
+
+        /// <summary>Where every strip starts in <see cref="Triangles"/>, and one more for the end of the last.</summary>
+        public int[] Starts = [];
+        public int[] Triangles = [];
+    }
+
+    // In the order the triangles are drawn in, so a strip only has to look at its own ones.
+    private readonly List<Bin> _bins = new();
 
     /// <summary>Sorts the triangles by the strip of the picture they are in, so every strip can be drawn at the same time as the others.</summary>
     private void FindRows(IReadOnlyList<(Vector3[] Corners, int[] Indices)> meshes, int strips)
     {
         const int block = 8192;
-        var blocks = new List<(int Mesh, int Start)>();
+        var used = 0;
         for (var m = 0; m < meshes.Count; m++)
         {
             var count = meshes[m].Indices.Length / 3;
-            if (_rows.Count == m)
-                _rows.Add([]);
-            if (_rows[m].Length < count)
-                _rows[m] = new (byte, byte)[count];
-            for (var start = 0; start < count; start += block)
-                blocks.Add((m, start));
+            for (var start = 0; start < count; start += block, used++)
+            {
+                if (_bins.Count == used)
+                    _bins.Add(new Bin());
+                (_bins[used].Mesh, _bins[used].From, _bins[used].To) = (m, start, Math.Min(count, start + block));
+            }
         }
 
-        if (_rows.Count > meshes.Count)
-            _rows.RemoveRange(meshes.Count, _rows.Count - meshes.Count);
+        _bins.RemoveRange(used, _bins.Count - used);
         var perPixel = strips / (float)_high;
-        Parallel.ForEach(blocks, new ParallelOptions { MaxDegreeOfParallelism = 8 }, work =>
+        Parallel.ForEach(_bins, new ParallelOptions { MaxDegreeOfParallelism = 8 }, bin =>
         {
-            var ((corners, indices), rows) = (meshes[work.Mesh], _rows[work.Mesh]);
-            for (var t = work.Start; t < Math.Min(indices.Length / 3, work.Start + block); t++)
+            var (corners, indices) = meshes[bin.Mesh];
+            var count = bin.To - bin.From;
+            if (bin.Rows.Length < count)
+                bin.Rows = new (byte, byte)[count];
+            if (bin.Starts.Length != strips + 1)
+                bin.Starts = new int[strips + 1];
+            var (rows, starts) = (bin.Rows, bin.Starts);
+            Array.Clear(starts);
+            for (var n = 0; n < count; n++)
             {
-                var (a, b, c) = (corners[indices[t * 3]] * _fine, corners[indices[t * 3 + 1]] * _fine, corners[indices[t * 3 + 2]] * _fine);
+                var t = (bin.From + n) * 3;
+                var (a, b, c) = (corners[indices[t]] * _fine, corners[indices[t + 1]] * _fine, corners[indices[t + 2]] * _fine);
                 var (low, high) = (MathF.Min(a.Y, MathF.Min(b.Y, c.Y)), MathF.Max(a.Y, MathF.Max(b.Y, c.Y)));
                 var (left, right) = (MathF.Min(a.X, MathF.Min(b.X, c.X)), MathF.Max(a.X, MathF.Max(b.X, c.X)));
                 // Two pixels of room for rounding. Outside of the picture, broken, or so small that it lies between the middles of the pixels,
                 // as most are on a whole body: in no strip at all.
-                rows[t] = high >= 0f && low <= _high && right >= 0f && left <= _wide
+                var (first, last) = rows[n] = high >= 0f && low <= _high && right >= 0f && left <= _wide
                     && MathF.Ceiling(low - 0.5f) <= MathF.Floor(high - 0.5f) && MathF.Ceiling(left - 0.5f) <= MathF.Floor(right - 0.5f)
                     ? ((byte)Math.Clamp((int)((low - 2f) * perPixel), 0, strips - 1), (byte)Math.Clamp((int)((high + 2f) * perPixel), 0, strips - 1))
                     : (byte.MaxValue, (byte)0);
+                for (int strip = first; strip <= last; strip++)
+                    starts[strip + 1]++;
             }
+
+            for (var strip = 0; strip < strips; strip++)
+                starts[strip + 1] += starts[strip];
+            if (bin.Triangles.Length < starts[strips])
+                bin.Triangles = new int[starts[strips] + block / 4];
+            // Filling them moves every start to the end of its strip, which is the start of the next. So move them back afterwards.
+            for (var n = 0; n < count; n++)
+            {
+                for (int strip = rows[n].First; strip <= rows[n].Last; strip++)
+                    bin.Triangles[starts[strip]++] = bin.From + n;
+            }
+
+            for (var strip = strips; strip > 0; strip--)
+                starts[strip] = starts[strip - 1];
+            starts[0] = 0;
         });
     }
 
@@ -214,6 +291,218 @@ public sealed class MeshRasterizer
             last = MathF.Min(last, MathF.Ceiling(value / -step) + 1f);
         else if (value < 0f)
             last = -1f;
+    }
+
+    // How much there has to be of something see-through for each of the four dots of a pixel, so thin things look half there.
+    private static readonly float[] LeastSeen = [0.2f, 0.6f, 0.8f, 0.4f];
+
+    // Where the light comes from: from the viewer, and a little from above and the left.
+    private static readonly Vector3 LightFrom = Vector3.Normalize(new Vector3(-0.35f, -0.55f, 1f));
+
+    /// <summary>The light in the game is mostly a little pink. In pure white light skin looks yellow next to it.</summary>
+    private static readonly Vector3 LightColor = new(1f, 0.96f, 1.05f);
+    private static readonly Vector3 HalfWay = Vector3.Normalize(LightFrom + Vector3.UnitZ);
+
+    /// <summary>
+    /// One triangle with the real surface on it: color, small bumps, shine and glow. What is the same for all of its dots is worked out once.
+    /// </summary>
+    private readonly struct Surface
+    {
+        private readonly Vector3 _a, _b, _c, _facing, _alongB, _alongC, _sideways, _down, _tint;
+        private readonly Vector2 _place, _placeB, _placeC;
+        private readonly Paint _paint;
+        private readonly float _inverse;
+        private readonly int _size;
+
+        /// <param name="larger">How many dots share one color, so the texture can be that much smaller.</param>
+        public Surface(Vector3 a, Vector3 b, Vector3 c, (Vector2 A, Vector2 B, Vector2 C) place, (Vector3 A, Vector3 B, Vector3 C) facing, Paint paint, Vector3 tint, float larger)
+        {
+            (_a, _b, _c, _paint, _tint) = (a, b, c, paint, tint);
+            var normal = Vector3.Cross(b - a, c - a);
+            _inverse = 1f / normal.Z;
+            (_place, _placeB, _placeC) = (place.A, place.B - place.A, place.C - place.A);
+            _size = paint.SizeFor(place.A, place.B, place.C, MathF.Abs(normal.Z) / larger);
+
+            // The back of cloth and hair gets light like the front.
+            if (Vector3.Dot(facing.A + facing.B + facing.C, normal) * normal.Z < 0f)
+                facing = (-facing.A, -facing.B, -facing.C);
+            (_facing, _alongB, _alongC) = (facing.A, facing.B - facing.A, facing.C - facing.A);
+
+            // Which way the texture runs over the picture, to know where its bumps face.
+            (_sideways, _down) = (Vector3.Zero, Vector3.Zero);
+            var turn = _placeB.X * _placeC.Y - _placeB.Y * _placeC.X;
+            if (MathF.Abs(turn) > 1e-12f)
+            {
+                var sign = MathF.Sign(turn);
+                var sideways = (_placeC.Y * (b - a) - _placeB.Y * (c - a)) * sign;
+                var down = (_placeB.X * (c - a) - _placeC.X * (b - a)) * sign;
+                _sideways = sideways.Length() is > 1e-9f and var across ? sideways / across : Vector3.Zero;
+                _down = down.Length() is > 1e-9f and var far ? down / far : Vector3.Zero;
+            }
+        }
+
+        /// <summary>What the texture has at a place in the triangle.</summary>
+        public Vector4 SeenAt(float weightB, float weightC)
+        {
+            var spot = _place + _placeB * weightB + _placeC * weightC;
+            return _paint.ColorAt(_size, spot.X, spot.Y);
+        }
+
+        /// <summary>The finished color at a place in the picture.</summary>
+        public uint ColorAt(float x, float y)
+        {
+            var (dx, dy) = (x - _a.X, y - _a.Y);
+            var weightB = (dx * (_c.Y - _a.Y) - dy * (_c.X - _a.X)) * _inverse;
+            var weightC = (dy * (_b.X - _a.X) - dx * (_b.Y - _a.Y)) * _inverse;
+            return ColorAt(weightB, weightC, SeenAt(weightB, weightC));
+        }
+
+        /// <summary>The finished color, from what the texture has there.</summary>
+        public uint ColorAt(float weightB, float weightC, Vector4 seen)
+        {
+            var spot = _place + _placeB * weightB + _placeC * weightC;
+            var detail = _paint.DetailAt(_size, spot.X, spot.Y);
+            var face = _facing + _alongB * weightB + _alongC * weightC + _sideways * detail.Bump.X + _down * detail.Bump.Y;
+            face = face.Length() is > 1e-6f and var length ? face / length : Vector3.UnitZ;
+
+            // Soft light, so nothing gets black. Shine is a small bright spot on smooth things, and a wide faint one on others.
+            var lit = 0.58f + 0.6f * MathF.Max(0f, (Vector3.Dot(face, LightFrom) + 0.4f) / 1.4f);
+            var sharp = 4f + 120f * detail.Smooth * detail.Smooth;
+            var shine = detail.Shine <= 0f ? 0f : MathF.Pow(MathF.Max(0f, Vector3.Dot(face, HalfWay)), sharp) * detail.Shine * (0.06f + 0.55f * detail.Smooth * detail.Smooth);
+            var color = new Vector3(seen.X, seen.Y, seen.Z);
+            var result = color * (lit * (1f - 0.35f * detail.Metal)) + Vector3.Lerp(Vector3.One, color * 1.6f, detail.Metal) * (shine * (1f + detail.Metal));
+            // Never quite white, so white clothes keep their folds. Then a little darker, dark things the most, as the game does:
+            // this is the color times its fourth root.
+            result = result * LightColor / (Vector3.One + 0.16f * result);
+            result = result * Vector3.SquareRoot(Vector3.SquareRoot(result)) + detail.Glow;
+            return Pack((_tint == default ? result : result * _tint) * 255f);
+        }
+    }
+
+    /// <summary>The color to mix into a triangle with a real surface: that of its corners if those have one, or else that of the whole model.</summary>
+    private static Vector3 MarkOf(ViewerModelPart part, int a, int b, int c, Vector3 tint)
+        => part.Marks is { } marks && marks.Length == part.Facing.Length ? (marks[a] + marks[b] + marks[c]) / 3f : tint;
+
+    /// <summary>Draws one triangle with the real surface on it.</summary>
+    /// <param name="owner">Only remember that this triangle is there, by this number, and leave its color for <see cref="ColorOwners"/>. 0 to color it right away.</param>
+    private void DrawPainted(Vector3 a, Vector3 b, Vector3 c, (Vector2 A, Vector2 B, Vector2 C) place, (Vector3 A, Vector3 B, Vector3 C) facing, Paint paint, Vector3 tint, int top, int bottom, uint owner)
+    {
+        (a, b, c) = (a * _fine, b * _fine, c * _fine);
+        var low = Vector3.Min(a, Vector3.Min(b, c));
+        var high = Vector3.Max(a, Vector3.Max(b, c));
+        // Written so that broken (NaN) corners are skipped too.
+        if (!(high.X >= 0f && low.X <= _wide && high.Y >= top && low.Y <= bottom))
+            return;
+
+        var normal = Vector3.Cross(b - a, c - a);
+        if (!(MathF.Abs(normal.Z) > 1e-6f))
+            return;
+
+        var minX = (int)MathF.Max(0f, MathF.Ceiling(low.X - 0.5f));
+        var maxX = (int)MathF.Min(_wide - 1f, MathF.Floor(high.X - 0.5f));
+        var minY = (int)MathF.Max(top, MathF.Ceiling(low.Y - 0.5f));
+        var maxY = (int)MathF.Min(bottom - 1f, MathF.Floor(high.Y - 0.5f));
+        if (minX > maxX || minY > maxY)
+            return;
+
+        var inverse = 1f / normal.Z;
+        var stepB = (c.Y - a.Y) * inverse;
+        var stepC = -(b.Y - a.Y) * inverse;
+        var stepDepth = stepB * (b.Z - a.Z) + stepC * (c.Z - a.Z);
+        // Nothing has to be looked up of something solid that gets its color later.
+        var solid = owner != 0 && paint.IsSolid;
+        var surface = owner != 0 ? default : new Surface(a, b, c, place, facing, paint, tint, 1f);
+        var size = owner == 0 || solid ? 0 : paint.SizeFor(place.A, place.B, place.C, MathF.Abs(normal.Z));
+        var (alongB, alongC) = (place.B - place.A, place.C - place.A);
+
+        const float edge = -1e-4f;
+        for (var y = minY; y <= maxY; y++)
+        {
+            var dx = minX + 0.5f - a.X;
+            var dy = y + 0.5f - a.Y;
+            var weightB = (dx * (c.Y - a.Y) - dy * (c.X - a.X)) * inverse;
+            var weightC = (dy * (b.X - a.X) - dx * (b.Y - a.Y)) * inverse;
+            var depth = a.Z + weightB * (b.Z - a.Z) + weightC * (c.Z - a.Z);
+            var (first, last) = (0f, (float)(maxX - minX));
+            Narrow(weightB - edge, stepB, ref first, ref last);
+            Narrow(weightC - edge, stepC, ref first, ref last);
+            Narrow(1f - edge - weightB - weightC, -(stepB + stepC), ref first, ref last);
+            if (!(first <= last))
+                continue;
+
+            var (skip, end) = ((int)first, minX + (int)last);
+            weightB += stepB * skip;
+            weightC += stepC * skip;
+            depth += stepDepth * skip;
+            var at = y * _wide + minX + skip;
+            for (var x = minX + skip; x <= end; x++, at++, weightB += stepB, weightC += stepC, depth += stepDepth)
+            {
+                if (!(weightB >= edge && weightC >= edge && weightB + weightC <= 1f - edge && depth > _depths[at]))
+                    continue;
+
+                if (owner != 0)
+                {
+                    var spot = place.A + alongB * weightB + alongC * weightC;
+                    if (solid || paint.AlphaAt(size, spot.X, spot.Y) >= (_fine > 1 ? LeastSeen[(y & 1) * 2 + (x & 1)] : 0.5f))
+                        (_depths[at], _owners[at]) = (depth, owner);
+                    continue;
+                }
+
+                var seen = surface.SeenAt(weightB, weightC);
+                if (seen.W < (_fine > 1 ? LeastSeen[(y & 1) * 2 + (x & 1)] : 0.5f))
+                    continue;
+
+                _depths[at] = depth;
+                _pixels[at] = surface.ColorAt(weightB, weightC, seen);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Colors what can be seen, after everything is drawn, so nothing is worked out for what lies behind something else.
+    /// Dots of the same triangle in one pixel share their color. The edges stay as smooth, as those only need to know which triangle is where.
+    /// </summary>
+    private void ColorOwners(IReadOnlyList<(Vector3[] Corners, int[] Indices)> meshes, IReadOnlyList<ViewerModelPart?> parts, IReadOnlyList<Vector3>? tints, int top, int bottom)
+    {
+        var (known, surface) = (0u, default(Surface));
+        for (var y = top; y < bottom; y += _fine)
+        for (var x = 0; x < _wide; x += _fine)
+        {
+            for (var dot = 0; dot < _fine * _fine; dot++)
+            {
+                var at = (y + dot / _fine) * _wide + x + dot % _fine;
+                var owner = _owners[at];
+                if (owner == 0)
+                    continue;
+
+                // The middle of all its dots in this pixel, which is always inside the triangle.
+                var (sumX, sumY, count) = (0, 0, 0);
+                for (var other = dot; other < _fine * _fine; other++)
+                {
+                    if (_owners[(y + other / _fine) * _wide + x + other % _fine] == owner)
+                        (sumX, sumY, count) = (sumX + other % _fine, sumY + other / _fine, count + 1);
+                }
+
+                if (owner != known)
+                    (known, surface) = (owner, SurfaceOf(owner));
+                var color = surface.ColorAt(x + 0.5f + sumX / (float)count, y + 0.5f + sumY / (float)count);
+                for (var other = dot; other < _fine * _fine; other++)
+                {
+                    var here = (y + other / _fine) * _wide + x + other % _fine;
+                    if (_owners[here] == owner)
+                        (_pixels[here], _owners[here]) = (color, 0);
+                }
+            }
+        }
+
+        Surface SurfaceOf(uint owner)
+        {
+            var (mesh, start) = ((int)(owner >> 24) - 1, (int)(owner & 0xFFFFFF) * 3);
+            var ((corners, indices), part) = (meshes[mesh], parts[mesh]!);
+            var (a, b, c) = (indices[start], indices[start + 1], indices[start + 2]);
+            return new Surface(corners[a] * _fine, corners[b] * _fine, corners[c] * _fine, (part.Texture[a], part.Texture[b], part.Texture[c]),
+                (part.Facing[a], part.Facing[b], part.Facing[c]), part.Paints![a]!, MarkOf(part, a, b, c, tints?[mesh] ?? default), _fine * _fine * 0.6f);
+        }
     }
 
     /// <summary>Draws one triangle, only in the rows from top to bottom. A pixel only changes when this is closer than what is there.</summary>
@@ -285,6 +574,8 @@ public sealed class MeshRasterizer
                     && (thin == null || thin.IsShown(size, colorA.X + (colorB.X - colorA.X) * weightB + (colorC.X - colorA.X) * weightC, colorA.Y + (colorB.Y - colorA.Y) * weightB + (colorC.Y - colorA.Y) * weightC)))
                 {
                     _depths[at] = depth;
+                    if (_quick)
+                        _owners[at] = 0;
                     if (round)
                     {
                         shade = 0.30f + 0.70f * Math.Clamp(light.X + (light.Y - light.X) * weightB + (light.Z - light.X) * weightC, 0f, 1f);

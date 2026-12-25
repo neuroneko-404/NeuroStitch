@@ -93,6 +93,22 @@ public static unsafe class BoneSkeletonReader
             : (ushort)0;
     }
 
+    /// <summary>The colors and dyes a character has now.</summary>
+    public static WornColors ColorsOf(nint address)
+    {
+        var characterBase = address == 0 ? null : (CharacterBase*)((Character*)address)->GameObject.DrawObject;
+        if (characterBase == null || characterBase->GetModelType() != CharacterBase.ModelType.Human)
+            return new WornColors([], []);
+
+        var customize = new byte[26];
+        for (var i = 0; i < customize.Length; i++)
+            customize[i] = ((Human*)characterBase)->Customize.Data[i];
+        var stains = new List<(byte, byte)>();
+        foreach (var item in ((Character*)address)->DrawData.EquipmentModelIds)
+            stains.Add((item.Stain0, item.Stain1));
+        return new WornColors(customize, stains.ToArray());
+    }
+
     /// <summary>
     /// Which parts of each model the game shows now, by the name of its file: one bit for every attribute in the file.
     /// Hair and ears carry versions of some parts, such as bangs for under a hat, and the game shows only one of them.

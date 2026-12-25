@@ -675,6 +675,14 @@ public sealed class SculptLive : IDisposable
             return (e.Name.ExtractText(), e.TextCommand.ValueNullable?.Command.ExtractText() ?? string.Empty, Key(0), Key(1));
         }));
 
+    /// <summary>The real colors for one 3D view.</summary>
+    public BodyColors NewColors()
+        => new(_pi, _data, _framework, _logger);
+
+    /// <summary>Where your own character is in the memory of the game, or 0.</summary>
+    public nint OwnAddress
+        => _objects.LocalPlayer?.Address ?? 0;
+
     /// <summary>How large the game shows your own character.</summary>
     public float OwnSize
         => CharacterSize.Of(_objects.LocalPlayer?.Address ?? 0);

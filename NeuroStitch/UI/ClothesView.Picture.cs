@@ -97,6 +97,9 @@ public sealed partial class ClothesView
         public SculptGroup LitBody { get; init; }
         public int LitBit { get; init; }
         public int Look { get; init; }
+
+        /// <summary>With the real colors and textures, for every model that has them.</summary>
+        public bool InColor { get; init; }
         public StillPose? Still { get; init; }
     }
 
@@ -124,7 +127,8 @@ public sealed partial class ClothesView
     // Lashes, eyes and fur are drawn with their textures. For each model which triangles those are, and all others.
     private readonly List<ViewerModelPart?> _looks = new();
     private (SculptMesh?, int) _splitFor;
-    private (int[] Own, int[] Joined)[] _split = [];
+    private (int[] Own, int[] Joined, int[] Whole)[] _split = [];
+    private readonly ViewerSeams _seams = new();
     private Vector3[] _posedPlaces = [];
     private Vector3[] _posedNormals = [];
 
@@ -247,6 +251,8 @@ public sealed partial class ClothesView
         hash.Add(_lit);
         hash.Add(_litBit);
         hash.Add(_configuration.UISettings.PolygonLook);
+        hash.Add(_real?.Version);
+        hash.Add(InColor);
         var still = StillNow();
         hash.Add(still);
         foreach (var bit in _hiddenBits)
@@ -262,10 +268,12 @@ public sealed partial class ClothesView
         var scene = MakeScene(mesh, target, width, height, detail, view, brush, toViewer, still);
         var canvas = _nextCanvas;
         // A stroke has to keep up with the mouse. When nothing moved since the last picture, there is time for a fine one.
-        var fine = !_painting && (key == _askedKey || MeshRasterizer.FineFits(18));
-        _askedFine = fine || _painting;
+        // Real colors have a quicker way that looks nearly the same, so those do not get rough while they turn.
+        var quick = scene.InColor && key != _askedKey;
+        var fine = !_painting && (quick ? MeshRasterizer.QuickFits(45) : key == _askedKey || MeshRasterizer.FineFits(18));
+        _askedFine = fine && !quick || _painting;
         (_askedKey, _askedAt) = (key, Stopwatch.GetTimestamp());
-        _drawing = Task.Run(() => Draw(scene, canvas, fine));
+        _drawing = Task.Run(() => Draw(scene, canvas, fine, quick));
     }
 
     /// <summary>Copies everything the picture needs. The drawing is in the background, while the brushes go on with the real one.</summary>
@@ -327,12 +335,13 @@ public sealed partial class ClothesView
             LitBody = _lit.Body,
             LitBit = _litBit,
             Look = _configuration.UISettings.PolygonLook,
+            InColor = InColor && _real?.Version > 0,
             Still = still,
         };
     }
 
     /// <summary>In the background: may not touch anything of the window but what is only for this.</summary>
-    private void Draw(Scene scene, Canvas canvas, bool fine)
+    private void Draw(Scene scene, Canvas canvas, bool fine, bool quick)
     {
         var (mesh, view, toViewer, look) = (scene.Mesh, scene.View, scene.ToViewer, scene.Look);
         var count = mesh.Base.Length;
@@ -386,8 +395,8 @@ public sealed partial class ClothesView
         var hiddenNow = scene.HiddenBits.Aggregate(scene.HiddenBits.Count, (sum, bit) => sum ^ bit.GetHashCode());
         if (_splitFor != (mesh, hiddenNow))
         {
-            _split = mesh.Models.Select((m, i) => SculptMesh.GroupOf(m.Group) is var of && of == SculptGroup.Body ? ([], [])
-                : SeeThrough.Split(m, mesh.Joined[i], t => t >= m.TriangleParts.Length || !scene.HiddenBits.Contains((of, m.PartNames[m.TriangleParts[t]].Name)))).ToArray();
+            _split = mesh.Models.Select((m, i) => SculptMesh.GroupOf(m.Group) is var of && of == SculptGroup.Body ? ([], [], m.Indices)
+                : WithWhole(m, mesh.Joined[i], t => t >= m.TriangleParts.Length || !scene.HiddenBits.Contains((of, m.PartNames[m.TriangleParts[t]].Name)))).ToArray();
             _splitFor = (mesh, hiddenNow);
         }
 
@@ -396,6 +405,14 @@ public sealed partial class ClothesView
             var (group, indices) = mesh.Parts[i];
             if (group == SculptGroup.Body && scene.Replaced.Contains(mesh.Models[i].Slot) || (group & scene.Shown) == 0 || (group & scene.OwnHidden) != 0)
                 continue;
+
+            if (IsColored(mesh.Models[i], scene))
+            {
+                var (body, spots) = (mesh.Models[i], mesh.Joined[i]);
+                AddColored(scene, body, _split[i].Whole, v => _corners[spots[v]], v => scene.AnyLit || lit != null ? _colors[spots[v]] / (60f + 165f * MathF.Abs(Vector3.Dot(normals[spots[v]], toViewer))) / Plain : Vector3.One,
+                    v => scene.Still?.Move(body, v, body.Positions[v], body.Normals[v]).Normal ?? body.Normals[v]);
+                continue;
+            }
 
             if (group != SculptGroup.Body)
                 indices = _split[i].Joined;
@@ -424,14 +441,86 @@ public sealed partial class ClothesView
         DrawPieces(scene, count);
         while (_looks.Count < _drawn.Count)
             _looks.Add(null);
-        canvas.Rasterizer.Render(scene.Width, scene.Height, _drawn, _colors, _looks, facets: look > 0, fine: fine);
+        if (scene.InColor)
+            _seams.Join(_looks.OfType<ViewerModelPart>().Distinct().ToList());
+        canvas.Rasterizer.Render(scene.Width, scene.Height, _drawn, _colors, _looks, facets: look > 0, fine: fine, quick: quick);
         canvas.Image = _textures.CreateFromRaw(RawImageSpecification.Rgba32(scene.Width, scene.Height), canvas.Rasterizer.Pixels, "SculptViewer");
         (canvas.View, canvas.Detail) = (view, scene.Detail);
     }
 
-    /// <summary>Adds the clothes to the picture, behind the spots of the body in the same lists.</summary>
     // What the Protect brush keeps as it is.
     private static readonly Vector3 SafeColor = new(0.20f, 0.42f, 0.36f);
+
+    // The body without colors.
+    private static readonly Vector3 Plain = new(0.95f, 0.95f, 1f);
+
+    // Made when it is first needed.
+    private BodyColors? _real;
+
+    /// <summary>Whether this page is in full color now. Not where clothes are edited: brushes need to show the shape.</summary>
+    private bool InColor
+        => _stitchPage && !_shaping && _configuration.ColorNow;
+
+    /// <summary>Asks for the real colors of the body and all clothes that are open.</summary>
+    private void UpdateColors(SculptMesh mesh)
+    {
+        if (_real == null && !InColor)
+            return;
+
+        _real ??= _live.NewColors();
+        _real.Update(() => mesh.Models.Select(m => new BodyColors.Piece(m)).Concat(_pieces.SelectMany(p => p.Shape.Models.Prepend(p.Part).Distinct().Select(m =>
+            new BodyColors.Piece(m, p.Source.GamePath, p.Files, BodyColors.VersionOf(p.Source.GamePath, p.Changes))))), _live.OwnAddress, InColor, _configuration.UISettings.LookInFullDetail);
+    }
+
+    private static bool IsColored(ViewerModelPart part, Scene scene)
+        => scene.InColor && scene.Look == 0 && part.Paints?.Length == part.Positions.Length && part.Normals.Length == part.Positions.Length;
+
+    /// <summary>What <see cref="SeeThrough.Split"/> gives, and all triangles together for when the model is drawn in color.</summary>
+    private static (int[], int[], int[]) WithWhole(ViewerModelPart model, int[] joined, Func<int, bool> shown)
+    {
+        var (own, rest) = SeeThrough.Split(model, joined, shown);
+        return (own, rest, Enumerable.Range(0, model.Indices.Length / 3).Where(shown).SelectMany(t => new[] { model.Indices[t * 3], model.Indices[t * 3 + 1], model.Indices[t * 3 + 2] }).ToArray());
+    }
+
+    /// <summary>Adds a model with its real surface to the picture.</summary>
+    /// <param name="place">Where a corner is in the picture.</param>
+    /// <param name="mark">The color to mix in, for what is pointed at. White for none.</param>
+    /// <param name="way">Which way the surface faces there.</param>
+    private void AddColored(Scene scene, ViewerModelPart model, int[] indices, Func<int, Vector3> place, Func<int, Vector3> mark, Func<int, Vector3> way)
+    {
+        var count = model.Positions.Length;
+        if (model.Screen.Length != count)
+            model.Screen = new Vector3[count];
+        if (model.Facing.Length != count)
+            model.Facing = new Vector3[count];
+        if (model.Tones.Length != count)
+            model.Tones = new Vector3[count];
+        if (model.Marks?.Length != count)
+            model.Marks = new Vector3[count];
+        var marks = model.Marks!;
+        // The first one alone, as a pose works out the bones of a model only once.
+        Set(0, Math.Min(1, count));
+        Parallel.For(0, (count + 4095) / 4096, block => Set(block * 4096, Math.Min(count, (block + 1) * 4096)));
+        // For what has no colors, such as when a file of the mod is missing.
+        if (Array.IndexOf(model.Paints!, null) >= 0)
+            model.UpdateShades();
+        while (_looks.Count < _drawn.Count)
+            _looks.Add(null);
+        _drawn.Add((model.Screen, indices));
+        _looks.Add(model);
+
+        void Set(int from, int to)
+        {
+            for (var v = from; v < to; v++)
+            {
+                model.Screen[v] = place(v);
+                marks[v] = mark(v);
+                model.Tones[v] = Plain * marks[v];
+                var facing = Vector3.TransformNormal(way(v), scene.View);
+                model.Facing[v] = facing.Length() is > 1e-9f and var length && float.IsFinite(length) ? facing / length : Vector3.UnitZ;
+            }
+        }
+    }
 
     /// <summary>Draws the clothes. Runs in the background and only uses the scene.</summary>
     private void DrawPieces(Scene scene, int start)
@@ -455,6 +544,16 @@ public sealed partial class ClothesView
                 for (var v = 0; v < posed.Length; v++)
                     (posed[v], turned[v]) = still.Move(piece.Part, v, copy.Places[v], copy.Normals[v]);
                 (places, ways) = (posed, turned);
+            }
+
+            if (IsColored(piece.Part, scene))
+            {
+                var model = piece.Part;
+                // As the maker smoothed it, unless you shaped or moved it.
+                var ownWay = !piece.Shape.IsChanged && piece.Place == SculptPlace.At(piece.Middle);
+                AddColored(scene, model, shown, v => Vector3.Transform(places[v], view), v => !scene.AnyLit ? Vector3.One : lit?[v] == true ? LitColor : new Vector3(Dimmed),
+                    v => !ownWay ? ways[v] : scene.Still?.Move(model, v, model.Positions[v], model.Normals[v]).Normal ?? model.Normals[v]);
+                continue;
             }
 
             // On the piece's own corners, so its see-through parts can be left out. Not while it is brushed, as only the other way shows the brush.
@@ -509,6 +608,13 @@ public sealed partial class ClothesView
                 var turned = new Vector3[placed.Length];
                 still.Move(shape, placed, normals, placed, turned);
                 normals = turned;
+            }
+
+            if (shape.Models.Count > 1 && IsColored(shape.Models[1], scene))
+            {
+                var (model, spots) = (shape.Models[1], shape.Joined[1]);
+                AddColored(scene, model, model.Indices, v => Vector3.Transform(placed[spots[v]], view), _ => new Vector3(shade), v => normals[spots[v]]);
+                continue;
             }
 
             for (var v = 0; v < placed.Length; v++)

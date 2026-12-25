@@ -154,6 +154,7 @@ public sealed partial class ClothesView : IDisposable
         FinishStroke();
         TakeStored(true);
         DisposePictures();
+        _real?.Dispose();
         _clothes.FinishSaving();
     }
 
@@ -785,6 +786,7 @@ public sealed partial class ClothesView : IDisposable
         else if (_turning || overGizmo)
             brush = null;
         UpdateItems();
+        UpdateColors(mesh);
         AskPicture(mesh, width, height, size, brush, ToViewer());
         // The same way as the picture is drawn.
         var onScreen = MeshViewMatrix(_center, _yaw, _pitch) * Matrix4x4.CreateScale(_scale, -_scale, _scale) * Matrix4x4.CreateTranslation(size.X * 0.5f + _pan.X, size.Y * 0.5f + _pan.Y, 0f);

@@ -228,6 +228,15 @@ public sealed class MainWindow : LunaWindow, IDisposable
         Setting("Delete without asking", "Delete buttons work on the first click. Off: they ask once more, which is safer.", ui.DeleteWithoutAsking, on => ui.DeleteWithoutAsking = on);
         DrawRulerUnit();
         Im.Line.Spacing();
+        // Not for everybody yet.
+        if (_configuration.IsDev)
+        {
+            NeuroStyle.Section("3D views", "Stitch and Idles & dances. Edit clothes stays grey, so you see the shape well.", NeuroStyle.View);
+            Setting("Show it in full color", "The real textures of your mods, with your skin, hair, eyes and dyes. Off: a grey body, which loads quicker.", ui.LookInColor, on => ui.LookInColor = on, true, true);
+            Setting("Full detail", "Small prints and skin stay sharp when you zoom in. Needs full color. Loads slower, and can take 2 GB of memory while you look at it.",
+                ui.LookInFullDetail, on => ui.LookInFullDetail = on, true, true);
+            Im.Line.Spacing();
+        }
 
         if (PatchNotes.Version.Length > 0 && NeuroStyle.Button($"What is new in {PatchNotes.Version}", "notes", NeuroStyle.Choice, new Vector2(260f * ImGuiHelpers.GlobalScale, 0)))
             _notes = true;
@@ -263,9 +272,9 @@ public sealed class MainWindow : LunaWindow, IDisposable
         }
     }
 
-    private void Setting(string name, string explanation, bool on, Action<bool> set)
+    private void Setting(string name, string explanation, bool on, Action<bool> set, bool isNew = false, bool isDev = false)
     {
-        if (NeuroStyle.Switch(name, explanation, ref on))
+        if (NeuroStyle.Switch(name, explanation, ref on, isNew, isDev))
         {
             set(on);
             _configuration.Save();

@@ -8,7 +8,7 @@ using NeuroStitch.Features;
 namespace NeuroStitch.UI;
 
 /// <summary>
-/// A picture of a character in a pose. It is drawn in the background, because the game waits
+/// A picture of a character in a pose, for Idles & dances. It is drawn in the background, because the game waits
 /// for everything a window does itself. The window shows the last picture until the next one is done.
 /// </summary>
 /// <typeparam name="TMarks">What belongs to a picture, such as where its dots are. They have to be drawn with the picture they were made for, or they slide over it.</typeparam>
@@ -17,12 +17,17 @@ public sealed class PosedPicture<TMarks>(string name) : IDisposable where TMarks
     /// <summary>Everything a picture is made of. Nothing in here may change afterwards.</summary>
     /// <param name="Skins">How far each bone moved the skin on it.</param>
     /// <param name="View">Turns places on the character into pixels.</param>
-    public sealed record Scene(List<ViewerModelPart> Parts, Dictionary<string, Matrix4x4> Skins, Matrix4x4 View, int Width, int Height, ViewerPartsMenu.Choice Choice, int Look, TMarks Marks);
+    /// <param name="Behind">The same in another pose, to see faintly behind the character. Null for nothing.</param>
+    public sealed record Scene(List<ViewerModelPart> Parts, Dictionary<string, Matrix4x4> Skins, Matrix4x4 View, int Width, int Height, ViewerPartsMenu.Choice Choice, int Look, TMarks Marks, Dictionary<string, Matrix4x4>? Behind = null);
 
     private sealed class Canvas
     {
         public readonly MeshRasterizer Rasterizer = new();
         public IDalamudTextureWrap? Image;
+
+        // Only made when it is asked for.
+        public MeshRasterizer? BehindRasterizer;
+        public IDalamudTextureWrap? Behind;
         public TMarks? Marks;
     }
 
@@ -45,6 +50,7 @@ public sealed class PosedPicture<TMarks>(string name) : IDisposable where TMarks
     private readonly List<(Vector3[], int[])> _drawn = new();
     private readonly List<ViewerModelPart> _looks = new();
     private readonly List<Vector3> _tints = new();
+    private readonly ViewerSeams _seams = new();
 
     /// <summary>What belongs to the picture that is shown now. Null while there is none.</summary>
     public TMarks? Marks
@@ -78,14 +84,19 @@ public sealed class PosedPicture<TMarks>(string name) : IDisposable where TMarks
 
         var (wanted, canvas) = (scene(), _next);
         // Turning the view has to feel quick. When only the character moves, or nothing at all, there is more time.
-        var fine = _askedFine = key == _askedKey || MeshRasterizer.FineFits(wanted.View == _askedView ? 60 : 18);
+        // Real colors have a quicker way that looks nearly the same, so those do not get rough while they turn.
+        var quick = key != _askedKey && wanted.Look == 0 && wanted.Parts.Any(p => p.Paints != null);
+        var fine = quick ? MeshRasterizer.QuickFits(45) : key == _askedKey || MeshRasterizer.FineFits(wanted.View == _askedView ? 60 : 18);
+        _askedFine = fine && !quick;
         _askedView = wanted.View;
         (_askedKey, _askedAt) = (key, Stopwatch.GetTimestamp());
-        _drawing = Task.Run(() => Draw(textures, wanted, canvas, fine));
+        _drawing = Task.Run(() => Draw(textures, wanted, canvas, fine, quick));
     }
 
     public void Show(Vector2 min)
     {
+        if (_shown.Behind is { } behind)
+            Im.Window.DrawList.Image(behind.Id, min, min + new Vector2(_shown.Rasterizer.Width, _shown.Rasterizer.Height), Vector2.Zero, Vector2.One, new Rgba32(255, 255, 255, 80));
         if (_shown.Image is { } image)
             Im.Window.DrawList.Image(image.Id, min, min + new Vector2(_shown.Rasterizer.Width, _shown.Rasterizer.Height));
     }
@@ -117,10 +128,35 @@ public sealed class PosedPicture<TMarks>(string name) : IDisposable where TMarks
     {
         canvas.Image?.Dispose();
         canvas.Image = null;
+        canvas.Behind?.Dispose();
+        canvas.Behind = null;
     }
 
     /// <summary>Poses and draws all models. Runs in the background, so it only uses the copies in the scene.</summary>
-    private void Draw(ITextureProvider textures, Scene scene, Canvas canvas, bool fine)
+    private void Draw(ITextureProvider textures, Scene scene, Canvas canvas, bool fine, bool quick)
+    {
+        // First, as both use the same models.
+        if (scene.Behind is { } behind)
+        {
+            Pose(scene, behind);
+            canvas.BehindRasterizer ??= new MeshRasterizer();
+            // So faint that nobody sees it is a little rougher while it turns.
+            canvas.Behind = Paint(canvas.BehindRasterizer, fine && !quick);
+        }
+
+        Pose(scene, scene.Skins);
+        canvas.Image = Paint(canvas.Rasterizer, fine);
+        canvas.Marks = scene.Marks;
+
+        IDalamudTextureWrap Paint(MeshRasterizer rasterizer, bool smooth)
+        {
+            rasterizer.Render(scene.Width, scene.Height, _drawn, null, _looks, _tints, scene.Look > 0, smooth, quick);
+            return textures.CreateFromRaw(RawImageSpecification.Rgba32(scene.Width, scene.Height), rasterizer.Pixels, name);
+        }
+    }
+
+    /// <summary>Poses all models and draws them. Runs in the background, so it only uses the copies in the scene.</summary>
+    private void Pose(Scene scene, Dictionary<string, Matrix4x4> skins)
     {
         _drawn.Clear();
         _looks.Clear();
@@ -131,25 +167,36 @@ public sealed class PosedPicture<TMarks>(string name) : IDisposable where TMarks
             var available = new bool[palette.Length];
             for (var i = 0; i < palette.Length; i++)
             {
-                available[i] = scene.Skins.TryGetValue(part.BoneNames[i], out var skin);
+                available[i] = skins.TryGetValue(part.BoneNames[i], out var skin);
                 palette[i] = skin * scene.View;
             }
 
-            var fallback = (scene.Skins.TryGetValue(part.Group is "Face" or "Hair" or "Ear" ? "j_kao" : "j_kosi", out var main) ? main : Matrix4x4.Identity) * scene.View;
+            var fallback = (skins.TryGetValue(part.Group is "Face" or "Hair" or "Ear" ? "j_kao" : "j_kosi", out var main) ? main : Matrix4x4.Identity) * scene.View;
             if (part.Screen.Length != part.Positions.Length)
                 part.Screen = new Vector3[part.Positions.Length];
+            var turns = part.Paints != null && part.Normals.Length == part.Positions.Length;
+            if (turns && part.Facing.Length != part.Positions.Length)
+                part.Facing = new Vector3[part.Positions.Length];
             Parallel.For(0, (part.Positions.Length + 2047) / 2048, block =>
             {
                 for (var v = block * 2048; v < Math.Min(part.Positions.Length, (block + 1) * 2048); v++)
+                {
                     part.Screen[v] = part.Skin(v, palette, available, fallback);
+                    if (turns)
+                        part.Turn(v, palette, available, fallback);
+                }
             });
             scene.Choice.AddTo(part, _drawn, _looks, _tints, scene.Look);
         }
 
-        Parallel.ForEach(_looks.Distinct(), part => part.UpdateShades());
-        canvas.Rasterizer.Render(scene.Width, scene.Height, _drawn, null, _looks, _tints, scene.Look > 0, fine);
-        canvas.Image = textures.CreateFromRaw(RawImageSpecification.Rgba32(scene.Width, scene.Height), canvas.Rasterizer.Pixels, name);
-        canvas.Marks = scene.Marks;
+        var parts = _looks.Distinct().ToList();
+        // Those are for grey models. With real colors everywhere they are not looked at.
+        Parallel.ForEach(parts, part =>
+        {
+            if (scene.Look > 0 || part.Paints == null || part.Normals.Length != part.Positions.Length || Array.IndexOf(part.Paints, null) >= 0)
+                part.UpdateShades();
+        });
+        _seams.Join(parts);
     }
 
     /// <summary>Waits until the picture that is being drawn is done, before its memory is given back.</summary>
