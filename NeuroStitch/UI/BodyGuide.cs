@@ -87,13 +87,14 @@ public static class BodyGuide
             if (crown > min.Y && crown < bottom)
             {
                 var pink = new Rgba32(255, 145, 200, 255);
-                var name = $"{Length(tall)} tall";
-                dl.Shape.Line(new Vector2(left - 12f * scale, crown), new Vector2(left + 14f * scale, crown), pink, 2f * scale);
-                // Dark behind it, as pink letters are lost on a light or pink box.
-                var label = new Vector2(left + 18f * scale, crown - line * 0.5f);
-                var edge = new Vector2(4f, 1f) * scale;
-                dl.Shape.RectangleFilled(label - edge, label + Im.Font.CalculateSize(name) + edge, back, 3f * scale);
-                dl.Text(label, pink, name);
+                // On the ruler itself: a pink tag with the height, at the top of the head. The unit is the one of the ruler.
+                var name = Imperial ? Length(tall) : $"{tall:0.0}";
+                var wide = Im.Font.CalculateSize(name).X;
+                var corner = new Vector2(min.X + scale, crown - line * 0.5f - scale);
+                var far = new Vector2(MathF.Max(left - scale, corner.X + wide + 4f * scale), crown + line * 0.5f + scale);
+                dl.Shape.Line(new Vector2(far.X, crown), new Vector2(left + 14f * scale, crown), pink, 2f * scale);
+                dl.Shape.RectangleFilled(corner, far, pink, 3f * scale);
+                dl.Text(new Vector2(MathF.Round((corner.X + far.X - wide) * 0.5f), crown - line * 0.5f), new Rgba32(22, 18, 28, 255), name);
             }
         }
 
