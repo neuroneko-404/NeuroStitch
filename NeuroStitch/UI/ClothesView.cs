@@ -1038,7 +1038,7 @@ public sealed partial class ClothesView : IDisposable
             _shapeAgain = 0;
             _configuration.Save();
         }
-        CtrlHelper.AddHoverText("Shows the body without your bone scaling, as the models were made.");
+        CtrlHelper.AddHoverText("Ticked: the body as the models were made. Not ticked: with your own bone scaling.\nYou change that scaling in the Neuro Bone Editor (NeuroTemplates) or in Customize+, not here.");
     }
 
     /// <summary>How far above the skin the Shrinkwrap brush lays the clothes, in meters.</summary>

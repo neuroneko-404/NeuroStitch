@@ -252,7 +252,7 @@ public sealed class MainWindow : LunaWindow, IDisposable
         if (ui.DrawOnCard && Features.GpuRasterizer.Failure is { } failure)
             NeuroStyle.Note($"It did not work, so the processor draws: {failure}");
         DrawStudio();
-        Setting("Show the unedited body", "Only for Edit clothes and Stitch. Off: they show your bone scaling from the Neuro Bone Editor or Customize+. On: the body as the models were made.", _configuration.Editor.ShowUneditedBody, on => _configuration.Editor.ShowUneditedBody = on, true);
+        Setting("Show the unedited body", "For Edit clothes and Stitch. Off: your own bone scaling is on the body. On: the body as the models were made. You change that scaling in the Neuro Bone Editor (NeuroTemplates) or Customize+.", _configuration.Editor.ShowUneditedBody, on => _configuration.Editor.ShowUneditedBody = on, true);
         Im.Line.Spacing();
 
         if (PatchNotes.Version.Length > 0 && NeuroStyle.Button($"What is new in {PatchNotes.Version}", "notes", NeuroStyle.Choice, new Vector2(260f * ImGuiHelpers.GlobalScale, 0)))
