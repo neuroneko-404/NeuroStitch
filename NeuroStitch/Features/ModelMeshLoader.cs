@@ -508,7 +508,8 @@ public static partial class ModelMeshLoader
         (int Mesh, Vector3 Place) Top(int corner)
         {
             var place = (part.Meshes[part.Indices[corner]], part.Positions[part.Indices[corner]]);
-            while (group.TryGetValue(place, out var next) && next != place)
+            // Equals and not !=: a broken corner (NaN) is never the same as itself with !=, and this would go on forever.
+            while (group.TryGetValue(place, out var next) && !next.Equals(place))
                 place = next;
             return place;
         }
