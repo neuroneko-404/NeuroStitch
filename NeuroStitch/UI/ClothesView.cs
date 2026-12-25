@@ -744,6 +744,8 @@ public sealed partial class ClothesView : IDisposable
         var toViewer = ToViewer();
         Vector3? hit = null;
         var clickable = false;
+        // How much larger your shape makes the spot under the mouse, for the circle of the brush.
+        var zoom = 1f;
         if ((hovered || _painting) && _canvas.Image != null && Matrix4x4.Invert(_canvas.View, out var back))
         {
             // In a still pose the picture does not match the shape that is brushed, so the mouse only turns the view.
@@ -756,7 +758,10 @@ public sealed partial class ClothesView : IDisposable
             {
                 hit = Unshape(onPicture, shown, toViewer, out hereBack);
                 if (hit != null)
+                {
                     toViewer = Vector3.Normalize(Vector3.TransformNormal(toViewer, hereBack));
+                    zoom = Math.Clamp(1f / MathF.Cbrt(MathF.Abs(hereBack.GetDeterminant())), 0.05f, 20f);
+                }
             }
 
             // Ctrl+click picks a whole part. With a brush, Ctrl makes it do the opposite.
@@ -832,7 +837,7 @@ public sealed partial class ClothesView : IDisposable
         if (gizmo)
             _gizmo.Draw(mouse, hovered, true);
         if (hit != null && !_turning && !overGizmo && !_gizmo.IsDragging && !_partMode && _shaping && _piece != null)
-            Im.Window.DrawList.Shape.Circle(mouse, MathF.Max(3f, Settings.BrushSize * 0.001f * _scale), new Rgba32(245, 184, 217, 220), 1.5f * ImGuiHelpers.GlobalScale);
+            Im.Window.DrawList.Shape.Circle(mouse, MathF.Max(3f, Settings.BrushSize * 0.001f * _scale * zoom), new Rgba32(245, 184, 217, 220), 1.5f * ImGuiHelpers.GlobalScale);
         if (brush != null && !MovesWhole)
             DrawBrushLegend(min + (Settings.ShowRuler ? new Vector2(BodyGuide.RulerWidth, -BodyGuide.RulerHeight) : Vector2.Zero), height);
     }
@@ -956,6 +961,25 @@ public sealed partial class ClothesView : IDisposable
     private int _shapeKey;
     private int _stillKey;
 
+    // Each piece with the shape on it, kept until the shape or the piece changes, so moving the mouse stays cheap.
+    private readonly Dictionary<SculptPiece, (StillPose Still, int Revision, Vector3[] Places, Vector3[] Normals)> _posedPieces = new();
+
+    /// <summary>Where the corners of a piece are with the shape on it, and which way they face.</summary>
+    private (Vector3[] Places, Vector3[] Normals) Posed(StillPose still, SculptPiece piece)
+    {
+        if (_posedPieces.TryGetValue(piece, out var known) && known.Still == still && known.Revision == piece.Revision)
+            return (known.Places, known.Normals);
+
+        // Pieces that are gone are not kept.
+        if (_posedPieces.Count > _pieces.Count)
+            _posedPieces.Clear();
+        var (places, normals) = (new Vector3[piece.Places.Length], new Vector3[piece.Places.Length]);
+        for (var v = 0; v < places.Length; v++)
+            (places[v], normals[v]) = still.Move(piece.Part, v, piece.Places[v], piece.Normals[v]);
+        _posedPieces[piece] = (still, piece.Revision, places, normals);
+        return (places, normals);
+    }
+
     // From the shaped picture back to the clothes as they are stored, for the whole stroke.
     private Matrix4x4 _strokeBack = Matrix4x4.Identity;
 
@@ -974,11 +998,11 @@ public sealed partial class ClothesView : IDisposable
             if (piece.Part.Positions.Length != piece.Places.Length)
                 continue;
 
-            for (var v = 0; v < piece.Places.Length; v++)
+            var (places, normals) = Posed(still, piece);
+            for (var v = 0; v < places.Length; v++)
             {
-                var (place, normal) = still.Move(piece.Part, v, piece.Places[v], piece.Normals[v]);
-                var distance = Vector3.DistanceSquared(place, seen);
-                if (distance < best && Vector3.Dot(normal, toViewer) > 0f)
+                var distance = Vector3.DistanceSquared(places[v], seen);
+                if (distance < best && Vector3.Dot(normals[v], toViewer) > 0f)
                     (found, best) = ((piece, v), distance);
             }
         }

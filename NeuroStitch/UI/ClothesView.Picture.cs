@@ -180,6 +180,7 @@ public sealed partial class ClothesView
         (_split, _splitFor) = ([], default);
 
         (_mesh, _still, _wrapBody, _shownFrom, _sources) = (null, null, null, null, null);
+        _posedPieces.Clear();
         (_pieces, _pieceIndices, _pieceStart, _mods) = ([], [], -1, new Dictionary<string, ModModels>());
         (_piece, _ontoPiece, _shaping, _spot, _litBit) = (null, null, false, -1, -1);
         (_lit, _pointed) = (default, default);
