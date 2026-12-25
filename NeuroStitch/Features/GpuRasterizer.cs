@@ -778,7 +778,7 @@ public static unsafe class GpuRasterizer
                 result = result * float3(1, 0.96, 1.05) / (1 + 0.16 * result);
                 result = result * sqrt(sqrt(max(result, 0))) + glow;
                 float3 mixed = Marked != 0 ? d.mark : Tint;
-                o.color = Pack((all(mixed == 0) ? result : result * mixed) * 255);
+                o.color = Pack((all(mixed == 0) ? result : result * min(mixed, 1) + max(mixed - 1, 0)) * 255);
                 return o;
             }
 

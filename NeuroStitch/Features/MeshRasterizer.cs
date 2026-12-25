@@ -395,7 +395,8 @@ public sealed partial class MeshRasterizer
             // this is the color times its fourth root.
             result = result * LightColor / (Vector3.One + 0.16f * result);
             result = result * Vector3.SquareRoot(Vector3.SquareRoot(result)) + detail.Glow;
-            return Pack((_tint == default ? result : result * _tint) * 255f);
+            // Up to 1 a tint darkens that color of the surface. What is over 1 is added on top, so a mark shows on black cloth too.
+            return Pack((_tint == default ? result : result * Vector3.Min(_tint, Vector3.One) + Vector3.Max(_tint - Vector3.One, Vector3.Zero)) * 255f);
         }
     }
 
