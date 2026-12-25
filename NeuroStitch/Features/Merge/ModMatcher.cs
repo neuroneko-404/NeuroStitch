@@ -1,5 +1,4 @@
 using System.Threading.Tasks;
-using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 namespace NeuroStitch.Features.Merge;
@@ -64,8 +63,9 @@ public static class ModMatcher
             var looks = paths.Count(p => p.EndsWith(".mtrl", StringComparison.Ordinal) || p.EndsWith(".tex", StringComparison.Ordinal));
             return models.Count == 0 ? null : new Known(folder, name, (string?)meta["Author"] ?? string.Empty, CoreOf(name), models, looks, Words(name).Any(Bodies.Contains));
         }
-        catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException or UnauthorizedAccessException)
+        catch (Exception)
         {
+            // Whatever is wrong with this one mod, such as an odd value in its lists, may not stop the search of all others.
             return null;
         }
     }
