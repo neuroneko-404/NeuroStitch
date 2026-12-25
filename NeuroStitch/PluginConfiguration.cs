@@ -43,7 +43,7 @@ public sealed class PluginConfiguration
         /// <summary>The 3D view is drawn on the graphics card, and not by the processor. Only in the dev build.</summary>
         public bool DrawOnCard { get; set; }
 
-        /// <summary>The studio box behind the body: 0 the plugin's dark, 1 black, 2 white, 3 blue, 4 pink, 5 grey that gets darker downwards. Only in the dev build.</summary>
+        /// <summary>The studio box behind the body: 0 the plugin's dark, 1 black, 2 white, 3 blue, 4 pink, 5 grey that gets darker downwards, 6 purple night, 7 pink to blue, 8 warm cream. Only in the dev build.</summary>
         public int Studio { get; set; }
 
         /// <summary>Delete buttons work on the first click.</summary>
@@ -117,6 +117,9 @@ public sealed class PluginConfiguration
             2 => new ImSharp.Rgba32(245, 245, 245, 255),
             3 => new ImSharp.Rgba32(163, 207, 245, 255),
             4 => new ImSharp.Rgba32(245, 184, 217, 255),
+            6 => new ImSharp.Rgba32(34, 25, 48, 255),
+            7 => new ImSharp.Rgba32(206, 198, 234, 255),
+            8 => new ImSharp.Rgba32(218, 202, 188, 255),
             _ => new ImSharp.Rgba32(22, 18, 28, 255),
         };
 
@@ -129,6 +132,9 @@ public sealed class PluginConfiguration
             1 => (new ImSharp.Rgba32(0, 0, 0, 255), new ImSharp.Rgba32(40, 40, 44, 255)),
             2 => (new ImSharp.Rgba32(240, 240, 242, 255), new ImSharp.Rgba32(158, 158, 168, 255)),
             5 => (new ImSharp.Rgba32(176, 176, 184, 255), new ImSharp.Rgba32(48, 46, 56, 255)),
+            6 => (new ImSharp.Rgba32(62, 44, 88, 255), new ImSharp.Rgba32(16, 12, 24, 255)),
+            7 => (new ImSharp.Rgba32(245, 190, 222, 255), new ImSharp.Rgba32(170, 206, 245, 255)),
+            8 => (new ImSharp.Rgba32(246, 238, 228, 255), new ImSharp.Rgba32(190, 166, 148, 255)),
             _ => null,
         };
         if (change is not var (top, bottom))

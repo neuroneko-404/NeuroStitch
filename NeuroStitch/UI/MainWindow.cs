@@ -273,7 +273,7 @@ public sealed class MainWindow : LunaWindow, IDisposable
     /// <summary>The color of the box behind the body.</summary>
     private void DrawStudio()
     {
-        string[] names = ["Dark", "Black", "White", "Blue", "Pink", "Grey gradient"];
+        string[] names = ["Dark", "Black", "White", "Blue", "Pink", "Grey gradient", "Purple night", "Cotton candy", "Warm cream"];
         var ui = _configuration.UISettings;
         NeuroStyle.Note("Studio behind the body. White shows dark clothes best, black shows light clothes best.");
         Im.Item.SetNextWidth(220f * ImGuiHelpers.GlobalScale);
