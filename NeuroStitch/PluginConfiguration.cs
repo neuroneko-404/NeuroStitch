@@ -110,6 +110,7 @@ public sealed class PluginConfiguration
         => IsDev && UISettings is { LookInColor: true, PolygonLook: 0 };
 
     /// <summary>The color of the studio box behind the body in the 3D views.</summary>
+    // Cotton candy (7) is for the dev build for good: keep it that way when the other previews come out of the dev build.
     public ImSharp.Rgba32 StudioColor
         => (IsDev ? UISettings.Studio : 0) switch
         {
