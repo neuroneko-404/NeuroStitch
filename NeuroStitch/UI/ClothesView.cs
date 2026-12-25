@@ -106,6 +106,10 @@ public sealed partial class ClothesView : IDisposable
     private float _yaw;
     private float _pitch = 0.1f;
     private float _scale = 400f;
+    // Where the view was put when it was framed, and whether the ruler was there then.
+    private float _framedScale;
+    private Vector2 _framedPan;
+    private bool _framedRuler;
     private Vector3 _center;
     private Vector2 _pan;
     private bool _frame = true;
@@ -650,7 +654,8 @@ public sealed partial class ClothesView : IDisposable
         TakePicture();
         var size = max - min;
         var (width, height) = (Math.Clamp((int)MathF.Ceiling(size.X), 1, 4096), Math.Clamp((int)MathF.Ceiling(size.Y), 1, 4096));
-        if (_frame)
+        // Also when the ruler comes or goes, unless you moved the view yourself.
+        if (_frame || _framedRuler != Settings.ShowRuler && _scale == _framedScale && _pan == _framedPan && !_painting)
             Frame(mesh, size);
 
         var down = Im.Mouse.IsDown(MouseButton.Left);
@@ -1091,9 +1096,13 @@ public sealed partial class ClothesView : IDisposable
             return;
 
         _center = (low + high) * 0.5f;
-        _pan = Vector2.Zero;
         var extent = high - low;
-        _scale = 0.92f * MathF.Min(size.X / MathF.Max(0.05f, MathF.Max(extent.X, extent.Z)), size.Y / MathF.Max(0.05f, extent.Y));
+        // Beside the ruler and above it, so it covers none of the body or the circle.
+        _framedRuler = Settings.ShowRuler;
+        var ruler = _framedRuler ? new Vector2(BodyGuide.RulerWidth, BodyGuide.RulerHeight) : Vector2.Zero;
+        var room = size - ruler;
+        _pan = _framedPan = new Vector2(ruler.X, -ruler.Y) * 0.5f;
+        _scale = _framedScale = 0.92f * MathF.Min(room.X / MathF.Max(0.05f, MathF.Max(extent.X, extent.Z)), room.Y / MathF.Max(0.05f, extent.Y));
     }
 
 }
