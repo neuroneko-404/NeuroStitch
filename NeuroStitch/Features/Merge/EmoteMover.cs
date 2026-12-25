@@ -84,6 +84,41 @@ public static partial class EmoteMover
     public static List<Animation> AnimationsOf(string folder, IReadOnlyList<Place> places)
         => new Work(new ModMerger.Source(folder, string.Empty), places, null).Animations();
 
+    /// <summary>A mod with animations.</summary>
+    /// <param name="On">It is turned on.</param>
+    /// <param name="Uses">Every idle, dance and emote it has something for.</param>
+    /// <param name="Now">The ones it has something for with the options that are picked now.</param>
+    public sealed record Found(string Folder, string Name, bool On, IReadOnlyList<Place> Uses, IReadOnlyList<Place> Now);
+
+    /// <summary>All mods that have animations. Reads a lot of files, so not for the main thread.</summary>
+    /// <param name="mods">The folder and name of every mod.</param>
+    /// <param name="on">The mods that are turned on, with the options that are picked in them.</param>
+    /// <param name="failed">Told about every mod that could not be read. Those are left out.</param>
+    public static List<Found> Find(string root, IReadOnlyDictionary<string, string> mods, IReadOnlyDictionary<string, Dictionary<string, List<string>>> on, IReadOnlyList<Place> places, Action<string, Exception> failed)
+    {
+        var found = new System.Collections.Concurrent.ConcurrentBag<Found>();
+        System.Threading.Tasks.Parallel.ForEach(mods, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 4 }, mod =>
+        {
+            var folder = Path.Combine(root, mod.Key);
+            try
+            {
+                // Most mods are clothes. Those are skipped without taking them apart.
+                if (!Directory.Exists(folder) || !Directory.EnumerateFiles(folder, "*.json").Any(f => File.ReadAllText(f).Contains(".pap", StringComparison.OrdinalIgnoreCase)))
+                    return;
+
+                var isOn = on.TryGetValue(mod.Key, out var chosen);
+                var (uses, now) = new Work(new ModMerger.Source(folder, mod.Value, isOn, chosen), places, null).Uses();
+                if (uses.Count > 0)
+                    found.Add(new Found(mod.Key, mod.Value, isOn, uses, now));
+            }
+            catch (Exception ex)
+            {
+                failed(mod.Key, ex);
+            }
+        });
+        return found.OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase).ThenBy(f => f.Folder, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
     /// <param name="animations">The numbers of the animations to take along.</param>
     /// <param name="onto">What each of them can be put on, next to what it is on already.</param>
     public static ModMover.Plan Make(ModMerger.Source source, string name, IReadOnlyCollection<int> animations, IReadOnlyCollection<Place> onto, IReadOnlyList<Place> places, ModMover.Game game)
@@ -205,6 +240,15 @@ public static partial class EmoteMover
         public List<Animation> Animations()
             => Named().Select((p, i) => new Animation(i, p.Name, p.Part.On, p.Part.Main.Values.Concat(p.Part.Start.Values).Distinct(StringComparer.OrdinalIgnoreCase)
                 .Select(OnDisk).OfType<string>().Sum(f => new FileInfo(f).Length))).ToList();
+
+        public (List<Place> All, List<Place> Now) Uses()
+        {
+            var parts = _parts.Where(p => p.Main.Values.Any(f => OnDisk(f) != null)).ToList();
+            return (Sorted(parts), Sorted(parts.Where(IsChosen)));
+
+            static List<Place> Sorted(IEnumerable<Part> parts)
+                => parts.Select(p => p.On).Distinct().OrderBy(p => p.Kind).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        }
 
         private bool IsChosen(Part part)
         {

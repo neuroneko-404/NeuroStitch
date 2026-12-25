@@ -24,6 +24,12 @@ public sealed class MergeLive(IDalamudPluginInterface pi, IObjectTable objects, 
         return new GetCollection(pi).Invoke(ApiCollectionType.Current)?.Id ?? Guid.Empty;
     }
 
+    /// <summary>The mods that are turned on for the character, with the options that are picked in them.</summary>
+    public Dictionary<string, Dictionary<string, List<string>>> TurnedOn()
+        => new GetAllModSettings(pi).Invoke(Collection()) is (PenumbraApiEc.Success, { } all)
+            ? all.Where(m => m.Value.Item1).ToDictionary(m => m.Key, m => m.Value.Item3)
+            : [];
+
     /// <summary>A mod with what is chosen in it now.</summary>
     public ModMerger.Source SourceOf(string modRoot, string folder, string name)
     {

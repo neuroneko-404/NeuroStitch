@@ -9,8 +9,6 @@ namespace NeuroStitch.UI;
 /// <summary>The page where the animations of a mod get a list in Penumbra to pick the idle or dance they play on.</summary>
 public sealed class EmoteView(MergeLive live, SculptLive game, Logger logger)
 {
-    private const int MaxFound = 200;
-
     private sealed record Result(string Folder, string Name, string Problem, List<string> Notes);
 
     private static readonly (EmoteMover.Kind Kind, string Name)[] Kinds =
@@ -19,8 +17,19 @@ public sealed class EmoteView(MergeLive live, SculptLive game, Logger logger)
         (EmoteMover.Kind.Doze, "Lying down"), (EmoteMover.Kind.Dance, "Dances"), (EmoteMover.Kind.Other, "Other emotes that keep going"),
     ];
 
+    private static readonly Vector4 Soft = new(0.62f, 0.60f, 0.70f, 1f);
+
+    // Every mod, also those where nothing was found. They can be picked too, for when the search missed something.
     private List<(string Folder, string Name)> _list = [];
-    private bool _choosing;
+    private List<EmoteMover.Found> _everything = [];
+    private bool _every;
+
+    private Task<List<EmoteMover.Found>>? _finding;
+    private List<EmoteMover.Found> _found = [];
+    private bool _searched;
+    private EmoteMover.Kind? _kind;
+    private long _drawn = long.MinValue / 2;
+    private bool _choosing = true;
     private string _search = string.Empty;
     private (string Folder, string Name)? _mod;
     private Task<List<EmoteMover.Animation>>? _reading;
@@ -41,6 +50,12 @@ public sealed class EmoteView(MergeLive live, SculptLive game, Logger logger)
     {
         TakeAnimations();
         TakeResult();
+        TakeFound();
+        // Every time the page opens, as mods and their options can have changed. It takes less than a second.
+        var now = Environment.TickCount64;
+        if (now - _drawn > 1000)
+            FindMods();
+        _drawn = now;
         NeuroStyle.Note("Makes a copy of an animation mod where you pick in Penumbra which idle or dance it plays on. Your old mod stays as it is.");
         using var page = Im.Child.Begin("emotepage"u8, new Vector2(0, 0), false);
         if (!page)
@@ -65,48 +80,164 @@ public sealed class EmoteView(MergeLive live, SculptLive game, Logger logger)
     private void DrawMod()
     {
         NeuroStyle.Section("1. The mod", string.Empty, NeuroStyle.Choice);
-        if (NeuroStyle.Button(_mod?.Name ?? "Choose a mod with idles or dances", "emotemod", _mod == null ? NeuroStyle.Choice : NeuroStyle.Selected, Wide))
+        if (_mod is { } mod)
         {
-            (_choosing, _search) = (!_choosing, string.Empty);
-            if (_choosing)
-                ListMods();
+            if (NeuroStyle.Button(mod.Name, "emotemod", NeuroStyle.Selected, Wide))
+            {
+                (_choosing, _search) = (!_choosing, string.Empty);
+                if (_choosing)
+                    FindMods();
+            }
+
+            CtrlHelper.AddHoverText(_choosing ? "Click to keep this mod." : "Click to choose another mod.");
+            if (_found.FirstOrDefault(f => f.Folder == mod.Folder) is { } known)
+                NeuroStyle.Note(known is { On: true, Now.Count: > 0 } ? $"Plays now on: {Names(known.Now)}." : $"Made for: {Names(known.Uses)}.");
         }
 
         if (!_choosing)
             return;
 
+        DrawKinds();
         Im.Item.SetNextWidthFull();
-        Im.Input.Text("##searchemote"u8, ref _search, "Search your mods..."u8, maxLength: 64);
-        using var list = Im.Child.Begin("emotelist"u8, new Vector2(0, 300f * ImGuiHelpers.GlobalScale), true);
-        if (!list)
-            return;
-
-        var found = _list.Where(m => m.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)).Take(MaxFound + 1).ToList();
-        foreach (var mod in found.Take(MaxFound))
-        {
-            using var id = Im.Id.Push(mod.Folder);
-            if (Im.Selectable($"{mod.Name}", false))
-                SetMod(mod);
-        }
-
-        if (found.Count == 0)
-            NeuroStyle.Note("No mod with this name.");
-        else if (found.Count > MaxFound)
-            NeuroStyle.Note("Type to find more.");
+        Im.Input.Text("##searchemote"u8, ref _search, "Search a mod, idle or dance..."u8, maxLength: 64);
+        var height = _mod == null ? MathF.Max(200f * ImGuiHelpers.GlobalScale, Im.ContentRegion.Available.Y - Im.Style.ItemSpacing.Y - (_message.Length > 0 ? 4f * Im.Style.FrameHeight : 0)) : 300f * ImGuiHelpers.GlobalScale;
+        using var list = Im.Child.Begin("emotelist"u8, new Vector2(0, height), true);
+        if (list)
+            DrawFound();
     }
 
-    private void ListMods()
+    /// <summary>What to show: everything, or only mods with dances and so on.</summary>
+    private void DrawKinds()
     {
+        var kinds = Kinds.Select(k => ((EmoteMover.Kind?)k.Kind, k.Kind == EmoteMover.Kind.Other ? "Other emotes" : k.Name)).Prepend((null, "All idles & dances")).Append((null, "Every mod")).ToList();
+        var perRow = Im.ContentRegion.Available.X > 1200f * ImGuiHelpers.GlobalScale ? kinds.Count : 4;
+        var size = new Vector2(MathF.Max(1f, (Im.ContentRegion.Available.X - (perRow - 1) * Im.Style.ItemSpacing.X) / perRow), 0);
+        for (var i = 0; i < kinds.Count; i++)
+        {
+            var (kind, name) = kinds[i];
+            var every = i == kinds.Count - 1;
+            if (i % perRow > 0)
+                Im.Line.Same();
+            if (NeuroStyle.Button(name, $"kind{i}", _every == every && _kind == kind ? NeuroStyle.Selected : NeuroStyle.Choice, size))
+                (_kind, _every) = (kind, every);
+            CtrlHelper.AddHoverText(every ? $"All your {_list.Count} mods, also those where no idle or dance was found." : kind == null ? $"{_found.Count} mods" : $"{name}: {_found.Count(f => f.Uses.Any(p => p.Kind == kind))} mods");
+        }
+    }
+
+    private void DrawFound()
+    {
+        var search = _search.Trim();
+        var shown = (_every ? _everything : _found).Where(f => (_kind == null || f.Uses.Any(p => p.Kind == _kind))
+            && (f.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || f.Uses.Any(p => p.Name.Contains(search, StringComparison.OrdinalIgnoreCase)))).ToList();
+        if (shown.Count == 0)
+        {
+            NeuroStyle.Note(_finding != null && !_searched ? "Looking through your mods..." : "Nothing found. Try another word, or press Every mod.");
+            return;
+        }
+
+        if (_every)
+        {
+            foreach (var mod in shown)
+                DrawRow(mod);
+            return;
+        }
+
+        var on = shown.Where(f => f.On).ToList();
+        if (on.Count > 0)
+        {
+            NeuroStyle.Section("On now", "What they play on with the options you picked.", NeuroStyle.Selected);
+            foreach (var mod in on)
+                DrawRow(mod);
+        }
+
+        if (on.Count == shown.Count)
+            return;
+
+        NeuroStyle.Section("Your other mods", "Everything they have something for.", NeuroStyle.Choice);
+        foreach (var mod in shown.Where(f => !f.On))
+            DrawRow(mod);
+    }
+
+    /// <summary>The name of a mod, and behind it what it plays on.</summary>
+    private void DrawRow(EmoteMover.Found mod)
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        var start = Im.Cursor.ScreenPosition;
+        var size = new Vector2(MathF.Max(1f, Im.ContentRegion.Available.X), Im.Style.FrameHeight);
+        if (Im.InvisibleButton($"###mod{mod.Folder}", size))
+            SetMod((mod.Folder, mod.Name));
+        if (!Im.Item.Visible)
+            return;
+
+        // An option can be off, and then nothing of the mod plays.
+        var uses = mod.On ? mod.Now : mod.Uses;
+        if (Im.Item.Hovered())
+            CtrlHelper.AddHoverText(mod.Uses.Count == 0 ? $"{mod.Name}\n\nNo idle, dance or emote was found in it. You can still pick it." : $"{mod.Name}\n\n{(mod.On ? $"Plays now on: {(mod.Now.Count > 0 ? Names(mod.Now) : "nothing, with these options")}\n\n" : string.Empty)}Made for: {Names(mod.Uses)}");
+
+        var dl = Im.Window.DrawList;
+        static Rgba32 Paint(Vector4 c, float alpha)
+            => new((byte)(c.X * 255), (byte)(c.Y * 255), (byte)(c.Z * 255), (byte)(alpha * Im.Style.Alpha * 255));
+        if (Im.Item.Hovered() || _mod?.Folder == mod.Folder)
+            dl.Shape.RectangleFilled(start, start + size, Paint(Vector4.One, 0.07f), 5f * scale);
+        var y = MathF.Round((size.Y - Im.Style.TextHeight) * 0.5f);
+        var middle = MathF.Round(size.X * 0.45f);
+        using (dl.PushClipRect(new global::ImSharp.Rectangle(start, start + new Vector2(middle - 8f * scale, size.Y)), true))
+            dl.Text(start + new Vector2(8f * scale, y), Paint(NeuroStyle.Bright, 1f), mod.Name);
+        dl.Text(start + new Vector2(middle, y), Paint(mod.On && uses.Count > 0 ? NeuroStyle.Selected : Soft, 1f),
+            mod.Uses.Count == 0 ? "-" : uses.Count == 0 ? "nothing, with these options" : Fitting(uses, size.X - middle - 8f * scale));
+    }
+
+    private static string Names(IEnumerable<EmoteMover.Place> places)
+        => string.Join(", ", places.Select(p => p.Name));
+
+    /// <summary>As many names as there is room for, and how many more there are.</summary>
+    private static string Fitting(IReadOnlyList<EmoteMover.Place> places, float room)
+    {
+        var text = places[0].Name;
+        for (var i = 1; i < places.Count; i++)
+        {
+            var longer = $"{text}, {places[i].Name}";
+            var left = places.Count - i - 1;
+            if (Im.Font.CalculateSize(left > 0 ? $"{longer} +{left} more" : longer).X > room)
+                return $"{text} +{left + 1} more";
+
+            text = longer;
+        }
+
+        return text;
+    }
+
+    /// <summary>Looks through all mods for idles, dances and emotes, in the background.</summary>
+    private void FindMods()
+    {
+        if (_finding != null)
+            return;
+
         try
         {
-            _list = live.Mods().Select(m => (m.Key, m.Value)).OrderBy(m => m.Value, StringComparer.OrdinalIgnoreCase).ToList();
+            var (root, mods, on, places) = (live.ModRoot, live.Mods(), live.TurnedOn(), game.Emotes);
+            _list = mods.Select(m => (m.Key, m.Value)).OrderBy(m => m.Value, StringComparer.OrdinalIgnoreCase).ToList();
+            _finding = Task.Run(() => EmoteMover.Find(root, mods, on, places, (folder, ex) => logger.Debug($"The animations of {folder} could not be read: {ex.Message}")));
         }
         catch (Exception ex)
         {
-            _choosing = false;
             (_message, _wrong) = ("Could not ask Penumbra for your mods. Is it loaded?", true);
-            logger.Problem($"Listing the mods failed: {ex}");
+            logger.Problem($"Looking for mods with animations failed: {ex}");
         }
+    }
+
+    private void TakeFound()
+    {
+        if (_finding is not { IsCompleted: true } finding)
+            return;
+
+        (_finding, _searched) = (null, true);
+        if (finding.Exception is { } ex)
+            logger.Problem($"Looking for mods with animations failed: {ex}");
+        else
+            _found = finding.Result;
+        var known = _found.ToDictionary(f => f.Folder);
+        _everything = _list.Select(m => known.TryGetValue(m.Folder, out var found) ? found : new EmoteMover.Found(m.Folder, m.Name, false, [], [])).ToList();
     }
 
     private void SetMod((string Folder, string Name) mod)
@@ -143,7 +274,8 @@ public sealed class EmoteView(MergeLive live, SculptLive game, Logger logger)
         _animations = reading.Result;
         if (_animations.Count == 0)
         {
-            (_message, _wrong) = ("This mod has no idles, dances or other emotes that can be put somewhere else.", true);
+            (_choosing, _mod) = (true, null);
+            (_message, _wrong) = ("There is nothing in this mod that can play on another idle or dance. Pick another one.", true);
             return;
         }
 
@@ -320,6 +452,7 @@ public sealed class EmoteView(MergeLive live, SculptLive game, Logger logger)
             _message = (_wrong ? problem : $"Done! \"{result.Name}\" is in Penumbra{(on ? " and turned on" : ". It is off, like the old one")}.\nOpen its settings there: every animation has a list to pick what it plays on.")
                 + (result.Notes.Count > 0 ? "\n\nGood to know:\n" + string.Join("\n", result.Notes) : string.Empty);
             _canTurnOff = on;
+            FindMods();
         }
         catch (Exception ex)
         {
@@ -345,6 +478,7 @@ public sealed class EmoteView(MergeLive live, SculptLive game, Logger logger)
         try
         {
             _wrong = live.TurnOff([mod.Folder]).Count > 0;
+            FindMods();
             _message = _wrong ? "Penumbra did not turn it off. Do it there." : "The old mod is off. The new one does everything it did.";
         }
         catch (Exception ex)
