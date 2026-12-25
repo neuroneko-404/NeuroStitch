@@ -43,7 +43,7 @@ public sealed class PluginConfiguration
         /// <summary>The 3D view is drawn on the graphics card, and not by the processor. Only in the dev build.</summary>
         public bool DrawOnCard { get; set; }
 
-        /// <summary>The studio box behind the body: 0 the plugin's dark, 1 black, 2 white, 5 grey that gets darker downwards, 6 purple night, 7 pink to blue. Other numbers show the dark one. Only in the dev build.</summary>
+        /// <summary>The studio box behind the body: 0 the plugin's dark, 5 grey that gets darker downwards, 6 purple night, 7 pink to blue. Other numbers show the dark one. Only in the dev build.</summary>
         public int Studio { get; set; }
 
         /// <summary>Delete buttons work on the first click.</summary>
@@ -113,8 +113,6 @@ public sealed class PluginConfiguration
     public ImSharp.Rgba32 StudioColor
         => (IsDev ? UISettings.Studio : 0) switch
         {
-            1 => new ImSharp.Rgba32(0, 0, 0, 255),
-            2 => new ImSharp.Rgba32(245, 245, 245, 255),
             6 => new ImSharp.Rgba32(34, 25, 48, 255),
             7 => new ImSharp.Rgba32(206, 198, 234, 255),
             _ => new ImSharp.Rgba32(22, 18, 28, 255),
@@ -123,11 +121,9 @@ public sealed class PluginConfiguration
     /// <summary>Draws the studio box behind the body: one color, or a soft change from the top to the bottom.</summary>
     public void DrawStudio(ImSharp.Im.DrawList dl, System.Numerics.Vector2 min, System.Numerics.Vector2 max, float rounding)
     {
-        // Black gets a little lighter downwards, white a little darker, and grey clearly darker.
+        // Each of these fades from the top to the bottom. Anything else is the plain dark box.
         (ImSharp.Rgba32 Top, ImSharp.Rgba32 Bottom)? change = (IsDev ? UISettings.Studio : 0) switch
         {
-            1 => (new ImSharp.Rgba32(0, 0, 0, 255), new ImSharp.Rgba32(40, 40, 44, 255)),
-            2 => (new ImSharp.Rgba32(240, 240, 242, 255), new ImSharp.Rgba32(158, 158, 168, 255)),
             5 => (new ImSharp.Rgba32(176, 176, 184, 255), new ImSharp.Rgba32(48, 46, 56, 255)),
             6 => (new ImSharp.Rgba32(62, 44, 88, 255), new ImSharp.Rgba32(16, 12, 24, 255)),
             7 => (new ImSharp.Rgba32(245, 190, 222, 255), new ImSharp.Rgba32(170, 206, 245, 255)),
