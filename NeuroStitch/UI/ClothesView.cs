@@ -939,8 +939,7 @@ public sealed partial class ClothesView : IDisposable
             _shapeKey = hash.ToHashCode();
         }
 
-        // The arrows work on the body as it was made, so your shape steps aside for them.
-        var shaped = _myShape.Count > 0 && !(_viewPose == null && UsesGizmo);
+        var shaped = _myShape.Count > 0;
         if (_viewPose == null && !shaped)
             return _still = null;
 
