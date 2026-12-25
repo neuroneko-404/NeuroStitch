@@ -596,14 +596,11 @@ public sealed partial class ClothesView : IDisposable
             Settings.ShowRuler = !Settings.ShowRuler;
             _configuration.Save();
         }
-        if (_configuration.IsDev)
+        Im.Line.Same();
+        if (BodyGuide.StudioButton(_configuration.StudioNow, 0f, _configuration.IsDev) is { } studio)
         {
-            Im.Line.Same();
-            if (BodyGuide.StudioButton(_configuration.UISettings.Studio, 0f) is { } studio)
-            {
-                _configuration.UISettings.Studio = studio;
-                _configuration.Save();
-            }
+            _configuration.UISettings.Studio = studio;
+            _configuration.Save();
         }
         DrawPartsMenu();
 

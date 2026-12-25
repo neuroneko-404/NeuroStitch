@@ -38,14 +38,16 @@ public static class BodyGuide
 
     /// <summary>The button that goes through the boxes behind the body. It is as high as the other buttons in its row.</summary>
     /// <returns>The box to show from now on, or null if it was not clicked.</returns>
-    public static int? StudioButton(int now, float height)
+    public static int? StudioButton(int now, float height, bool isDev)
     {
-        var at = Math.Max(0, Array.FindIndex(Studios, s => s.Studio == now));
+        // Cotton candy is for the dev build only.
+        var offered = Studios.Where(s => isDev || s.Studio != 7).ToArray();
+        var at = Math.Max(0, Array.FindIndex(offered, s => s.Studio == now));
         var clicked = NeuroStyle.Button(string.Empty, "studio", NeuroStyle.View, new Vector2(30f * ImGuiHelpers.GlobalScale, height));
         var bounds = Im.Item.Bounds;
         NeuroStyle.Icon(FontAwesomeIcon.Palette, (bounds.Minimum + bounds.Maximum) * 0.5f, NeuroStyle.View);
-        CtrlHelper.AddHoverText($"Background: {Studios[at].Name}. Click for the next one.");
-        return clicked ? Studios[(at + 1) % Studios.Length].Studio : null;
+        CtrlHelper.AddHoverText($"Background: {offered[at].Name}. Click for the next one.");
+        return clicked ? offered[(at + 1) % offered.Length].Studio : null;
     }
 
     /// <summary>Centimeters, or feet and inches, along the left and the bottom of a 3D view, and at the mouse.</summary>

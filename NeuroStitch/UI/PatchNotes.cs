@@ -6,23 +6,19 @@ namespace NeuroStitch.UI;
 public static class PatchNotes
 {
     /// <summary>The big version these notes are about. Empty while there has not been one.</summary>
-    public const string Version = "0.2.1.4";
+    public const string Version = "1.0";
 
     /// <summary>Behind every line: the version it came in.</summary>
     public static readonly string[] Lines =
     [
-        "New: Idles & dances has battle idles for every job, and the normal standing idle. (0.2.1.4)",
-        "Idles & dances: sort the list by mod name, or by idle and dance. (0.2.1.4)",
-        "Idles & dances shows your character doing the animation in 3D, with or without your weapon. (0.2.1.3)",
-        "Idles & dances: finds your mods by itself. Pick on the left what to move, and on the right where it has to play. (0.2.1.3)",
-        "Merge mods: put a mod and its upscales together into one mod. (0.1.0.2) Choose on the left, see everything you get on the right. (0.1.0.9)",
-        "Edit clothes: only the piece you change is shown. (0.1.0.9)",
-        "Edit clothes: new brushes Puff, Crease, Pinch, Flatten and Protect. (0.1.0.10)",
-        "Undo saves: one click puts a mod back. The last 10 saves of each mod are kept. (0.1.0.12)",
-        "Item & race: put a copy of a whole mod on another item, or make it work for more races. (0.1.0.12)",
-        "Stitch: see how many of the 10 materials an item uses, before you stitch. (0.1.0.13)",
-        "Idles & dances: put the idle or dance of a mod on any other one, and pick in Penumbra which it plays. (0.2.0.0)",
-        "3D view: more poses, and a ruler next to your body. (0.2.0.0)",
+        "New in 1.0: the 3D views can show your mods in full color, with your skin, hair, eyes and dyes. Off at first: Settings. (1.0.0.0)",
+        "A faster 3D view. It can also be drawn on your graphics card: Settings. (1.0.0.0)",
+        "New backgrounds: the palette button next to the 3D view. (1.0.0.0)",
+        "The brush strength goes from blue to pink, and shows on black too. (1.0.0.0)",
+        "Idles & dances shows your own body shape, and a modded idle no longer gives a long neck. (1.0.0.0)",
+        "0.2: Idles & dances puts the idle or dance of a mod on any other one, also battle idles, and shows it in 3D. (0.2.0.0)",
+        "0.2: more poses, and a ruler next to your body. (0.2.0.0)",
+        "0.1: Edit clothes, Stitch, Merge mods, Item & race and Undo saves. (0.1.0.12)",
     ];
 
     /// <summary>Whether these notes have to be shown now. Asking marks them as read, so they never come a second time.</summary>

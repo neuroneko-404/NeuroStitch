@@ -107,12 +107,15 @@ public sealed class PluginConfiguration
 
     /// <summary>Whether the 3D views are in full color now.</summary>
     public bool ColorNow
-        => IsDev && UISettings is { LookInColor: true, PolygonLook: 0 };
+        => UISettings is { LookInColor: true, PolygonLook: 0 };
+
+    /// <summary>Which box is behind the body. Cotton candy (7) is for the dev build for good.</summary>
+    public int StudioNow
+        => UISettings.Studio == 7 && !IsDev ? 0 : UISettings.Studio;
 
     /// <summary>The color of the studio box behind the body in the 3D views.</summary>
-    // Cotton candy (7) is for the dev build for good: keep it that way when the other previews come out of the dev build.
     public ImSharp.Rgba32 StudioColor
-        => (IsDev ? UISettings.Studio : 0) switch
+        => StudioNow switch
         {
             6 => new ImSharp.Rgba32(34, 25, 48, 255),
             7 => new ImSharp.Rgba32(206, 198, 234, 255),
@@ -123,7 +126,7 @@ public sealed class PluginConfiguration
     public void DrawStudio(ImSharp.Im.DrawList dl, System.Numerics.Vector2 min, System.Numerics.Vector2 max, float rounding)
     {
         // Each of these fades from the top to the bottom. Anything else is the plain dark box.
-        (ImSharp.Rgba32 Top, ImSharp.Rgba32 Bottom)? change = (IsDev ? UISettings.Studio : 0) switch
+        (ImSharp.Rgba32 Top, ImSharp.Rgba32 Bottom)? change = StudioNow switch
         {
             5 => (new ImSharp.Rgba32(176, 176, 184, 255), new ImSharp.Rgba32(48, 46, 56, 255)),
             6 => (new ImSharp.Rgba32(62, 44, 88, 255), new ImSharp.Rgba32(16, 12, 24, 255)),

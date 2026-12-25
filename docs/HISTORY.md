@@ -49,6 +49,9 @@ Fitting clothes to a body by itself did **not** come along (`a3d95bb`). Here clo
 | Race and number in the material name of tails, ears and hair | The piece is invisible if they do not match | Names are changed when a piece lands somewhere else |
 | An animation with more bones than the skeleton | **The game crashes** | `PapMotion.Fits` refuses it |
 
+## 1.0: the full color preview
+The 3D views can show the real colors and textures (`BodyColors.cs`, `LookPainter.cs`, `Paint.cs`), in full detail if wanted, and can be drawn on the graphics card (`GpuRasterizer.cs`). All of it is off at first. The Cotton candy background and, in the Bone Editor, the "Pieces of clothes" row stay in the dev build.
+
 ## Lessons that cost time
 - **Mods are messy.** Empty or broken group files, dots in folder names, the same group name twice, files that point outside the mod, files that are not there. All of these exist, and one of them may not stop the rest (`caf66e8`, `8234ff1`).
 - **File swaps count too.** Mods that swap items have no files of their own, and were first called incomplete.

@@ -236,27 +236,23 @@ public sealed class MainWindow : LunaWindow, IDisposable
         Setting("Delete without asking", "Delete buttons work on the first click. Off: they ask once more, which is safer.", ui.DeleteWithoutAsking, on => ui.DeleteWithoutAsking = on);
         DrawRulerUnit();
         Im.Line.Spacing();
-        // Not for everybody yet.
-        if (_configuration.IsDev)
-        {
-            NeuroStyle.Section("3D views", "Stitch, Edit clothes and Idles & dances.", NeuroStyle.View);
-            Setting("Show it in full color", "The real textures of your mods, with your skin, hair, eyes and dyes. Off: a grey body, which loads quicker.", ui.LookInColor, on => ui.LookInColor = on, true, true);
-            Setting("Full detail", "Small prints and skin stay sharp when you zoom in. Needs full color. Loads slower, and can take 2 GB of memory while you look at it.",
-                ui.LookInFullDetail, on => ui.LookInFullDetail = on, true, true);
-            Setting("Draw on the graphics card", "A faster 3D view, also in Edit clothes. Takes a little of the card while the view moves. Turn it off if anything looks wrong.",
-                ui.DrawOnCard, on =>
-                {
-                    ui.DrawOnCard = on;
-                    Features.GpuRasterizer.Failure = null;
-                    Features.GpuRasterizer.Wanted = on;
-                    if (!on)
-                        Features.GpuRasterizer.Stop();
-                }, true, true);
-            if (ui.DrawOnCard && Features.GpuRasterizer.Failure is { } failure)
-                NeuroStyle.Note($"It did not work, so the processor draws: {failure}");
-            DrawStudio();
-            Im.Line.Spacing();
-        }
+        NeuroStyle.Section("3D views", "Stitch, Edit clothes and Idles & dances.", NeuroStyle.View);
+        Setting("Show it in full color", "The real textures of your mods, with your skin, hair, eyes and dyes. Off: a grey body, which loads quicker.", ui.LookInColor, on => ui.LookInColor = on);
+        Setting("Full detail", "Small prints and skin stay sharp when you zoom in. Needs full color. Loads slower, and can take 2 GB of memory while you look at it.",
+            ui.LookInFullDetail, on => ui.LookInFullDetail = on);
+        Setting("Draw on the graphics card", "A faster 3D view, also in Edit clothes. Takes a little of the card while the view moves. Turn it off if anything looks wrong.",
+            ui.DrawOnCard, on =>
+            {
+                ui.DrawOnCard = on;
+                Features.GpuRasterizer.Failure = null;
+                Features.GpuRasterizer.Wanted = on;
+                if (!on)
+                    Features.GpuRasterizer.Stop();
+            });
+        if (ui.DrawOnCard && Features.GpuRasterizer.Failure is { } failure)
+            NeuroStyle.Note($"It did not work, so the processor draws: {failure}");
+        DrawStudio();
+        Im.Line.Spacing();
 
         if (PatchNotes.Version.Length > 0 && NeuroStyle.Button($"What is new in {PatchNotes.Version}", "notes", NeuroStyle.Choice, new Vector2(260f * ImGuiHelpers.GlobalScale, 0)))
             _notes = true;
@@ -273,7 +269,10 @@ public sealed class MainWindow : LunaWindow, IDisposable
     /// <summary>The color of the box behind the body.</summary>
     private void DrawStudio()
     {
-        (int Studio, string Name)[] studios = [(0, "Dark"), (5, "Grey gradient"), (6, "Purple night"), (7, "Cotton candy")];
+        // Cotton candy is for the dev build only.
+        (int Studio, string Name)[] studios = _configuration.IsDev
+            ? [(0, "Dark"), (5, "Grey gradient"), (6, "Purple night"), (7, "Cotton candy")]
+            : [(0, "Dark"), (5, "Grey gradient"), (6, "Purple night")];
         var ui = _configuration.UISettings;
         NeuroStyle.Note("Studio behind the body.");
         Im.Item.SetNextWidth(220f * ImGuiHelpers.GlobalScale);

@@ -43,7 +43,7 @@ public sealed class Plugin : IDalamudPlugin
             // Drawing on the graphics card is still only in the dev build.
             var configuration = _services.GetService<PluginConfiguration>();
             Features.GpuRasterizer.Failed = e => Logger.Problem($"Drawing on the graphics card stopped, the processor draws again: {e}");
-            Features.GpuRasterizer.Wanted = configuration.IsDev && configuration.UISettings.DrawOnCard;
+            Features.GpuRasterizer.Wanted = configuration.UISettings.DrawOnCard;
             Logger.Information($"Neuro Stitch {MainWindow.Version} started");
         }
         catch (Exception ex)

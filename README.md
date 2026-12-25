@@ -17,7 +17,7 @@ Already using the old Neuro Stitch link? It keeps working. With both links in yo
 
 ## The two plugins
 ### Neuro Stitch (this one)
-- Brush clothes: pull out, push in, smooth and more
+- Brush clothes: pull out, push in, smooth and more, in full color if you turn it on
 - Move, turn or resize parts, like a bow or one ear
 - Hide parts and make toggles for them
 - Put a whole mod on a free item, or make it work for more races
@@ -30,7 +30,7 @@ Already using the old Neuro Stitch link? It keeps working. With both links in yo
 ### [Neuro Bone Editor](https://github.com/neuroneko-404/NeuroBoneEditor): for your body
 - Click a dot on your character in 3D and move, rotate or scale it
 - Shape your body, face, ears, tail and hair with brushes
-- See your template on your body while you sculpt
+- See your template on your body while you sculpt, in full color if you turn it on
 - One preset for your whole look, shown before you put it on, also per character when you log in
 - Measure your body with a ruler, or with the circle and square of the Vitruvian Man
 - Import whole poses, and keep your templates and profiles the same as in Customize+

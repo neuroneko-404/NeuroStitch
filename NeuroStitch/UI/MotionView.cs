@@ -95,8 +95,8 @@ public sealed class MotionView(SculptLive live, ITextureProvider textures, Plugi
             LoadMotion(animation, nameOf);
         }
 
-        // In the dev build the small button for the background comes after the three.
-        var taken = configuration.IsDev ? 30f * scale + Im.Style.ItemSpacing.X : 0f;
+        // The small button for the background comes after the three.
+        var taken = 30f * scale + Im.Style.ItemSpacing.X;
         var third = new Vector2(MathF.Max(1f, MathF.Floor((Im.ContentRegion.Available.X - 2f * Im.Style.ItemSpacing.X - taken) / 3f)), 0);
         if (NeuroStyle.Button(_paused ? "Play" : "Pause", "motionplay", NeuroStyle.Choice, third))
             _paused = !_paused;
@@ -110,14 +110,11 @@ public sealed class MotionView(SculptLive live, ITextureProvider textures, Plugi
                 _weaponShown = !_weaponShown;
         }
         CtrlHelper.AddHoverText(_weapons.Count == 0 ? "You have no weapon in the game now." : "Shows the weapon you have now, drawn. For idles and moves with a weapon in the hand.");
-        if (configuration.IsDev)
+        Im.Line.Same();
+        if (BodyGuide.StudioButton(configuration.StudioNow, 0f, configuration.IsDev) is { } studio)
         {
-            Im.Line.Same();
-            if (BodyGuide.StudioButton(configuration.UISettings.Studio, 0f) is { } studio)
-            {
-                configuration.UISettings.Studio = studio;
-                configuration.Save();
-            }
+            configuration.UISettings.Studio = studio;
+            configuration.Save();
         }
 
         var text = 3f * Im.Style.TextHeight + 3f * Im.Style.ItemSpacing.Y;
