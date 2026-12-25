@@ -253,6 +253,14 @@ public sealed class MergeView(MergeLive live, Logger logger)
             _search = string.Empty;
         }
         CtrlHelper.AddHoverText(_main == null ? "Pick the mod that the others go into." : "Click to pick another mod.");
+        if (_main != null && NeuroStyle.Back("mergeback"))
+        {
+            (_main, _choosingMain, _choosingOther, _awaitsUpscales) = (null, true, false, false);
+            (_name, _search) = (string.Empty, string.Empty);
+            _others.Clear();
+            LookAgain();
+            Changed();
+        }
         if (!_choosingMain || DrawList("main", _ => true) is not { } picked)
             return;
 
@@ -297,7 +305,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
             Im.Text(_others[i].Name);
         }
 
-        if (NeuroStyle.Button("Add a mod", "mergeadd", NeuroStyle.Choice, Wide))
+        if (NeuroStyle.Button(_choosingOther ? "Close the list" : "Add a mod", "mergeadd", NeuroStyle.Choice, Wide))
         {
             (_choosingOther, _choosingMain) = (!_choosingOther, false);
             LookAgain();

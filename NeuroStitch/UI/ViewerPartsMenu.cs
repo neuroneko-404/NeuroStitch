@@ -40,6 +40,12 @@ public sealed class ViewerPartsMenu
         set => SetGroup("Hair", value);
     }
 
+    public bool ClothesShown
+    {
+        get => !_groupsOff.Contains(Clothes);
+        set => SetGroup(Clothes, value);
+    }
+
     public bool IsShown(ViewerModelPart part, IReadOnlyList<ViewerModelPart> parts)
     {
         if (!IsOn(part))

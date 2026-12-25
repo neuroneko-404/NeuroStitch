@@ -51,6 +51,9 @@ public static class NeuroStyle
     }
 
     /// <summary>A button with only a light blue picture on it. Undo and redo look like this everywhere.</summary>
+    public static bool Back(string id)
+        => Button("< Back to the list", id, View, new Vector2(170f * ImGuiHelpers.GlobalScale, TallButton));
+
     public static bool IconButton(string id, FontAwesomeIcon icon, Vector2 size, bool disabled)
     {
         using var off = Im.Disabled(disabled);

@@ -8,7 +8,7 @@ namespace NeuroStitch.UI;
 
 public sealed class MainWindow : LunaWindow, IDisposable
 {
-    private enum Page
+    public enum Page
     {
         Edit,
         Stitch,
@@ -27,6 +27,7 @@ public sealed class MainWindow : LunaWindow, IDisposable
     private readonly ChangeView _change;
     private readonly EmoteView _emotes;
     private readonly UndoView _undo;
+    private readonly MotionView _motion;
     private readonly Dalamud.Plugin.Services.IFramework _framework;
     private Page _page;
     private int _closed;
@@ -36,10 +37,10 @@ public sealed class MainWindow : LunaWindow, IDisposable
     public static string Version
         => Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? string.Empty;
 
-    public MainWindow(PluginConfiguration configuration, ClothesView view, MergeView merge, ChangeView change, EmoteView emotes, UndoView undo, Dalamud.Plugin.Services.IFramework framework)
+    public MainWindow(PluginConfiguration configuration, ClothesView view, MergeView merge, ChangeView change, EmoteView emotes, MotionView motion, UndoView undo, Dalamud.Plugin.Services.IFramework framework)
         : base($"Neuro Stitch {Version}###NeuroStitchMain")
     {
-        (_configuration, _view, _merge, _change, _emotes, _undo, _framework) = (configuration, view, merge, change, emotes, undo, framework);
+        (_configuration, _view, _merge, _change, _emotes, _motion, _undo, _framework) = (configuration, view, merge, change, emotes, motion, undo, framework);
         IsOpen = configuration.UISettings.OpenWindowAtStart;
         BodyGuide.Imperial = configuration.Editor.RulerInInches;
     }
@@ -93,7 +94,10 @@ public sealed class MainWindow : LunaWindow, IDisposable
             case Page.Stitch: _view.DrawStitchPage(); break;
             case Page.Merge: _merge.Draw(); break;
             case Page.Change: _change.Draw(); break;
-            case Page.Emotes: _emotes.Draw(); break;
+            case Page.Emotes:
+                NeuroNews.Seen(_configuration, Page.Emotes);
+                _emotes.Draw();
+                break;
             case Page.Undo: _undo.Draw(); break;
             default: DrawSettings(); break;
         }
@@ -175,15 +179,18 @@ public sealed class MainWindow : LunaWindow, IDisposable
 
     private void DrawPageButton(Page page, FontAwesomeIcon icon, Vector4 color, string name, string help, bool narrow)
     {
-        if (!DrawMenuRow($"page{page}", icon, color, name, help, _page == page, narrow))
+        if (!DrawMenuRow($"page{page}", icon, color, name, help, _page == page, narrow, NeuroNews.HasDot(_configuration, page)))
             return;
 
+        // The other pages do not need these models.
+        if (_page == Page.Emotes && page != _page)
+            _motion.Clear();
         if (page == Page.Undo && _page != page)
             _undo.Refresh();
         _page = page;
     }
 
-    private static bool DrawMenuRow(string id, FontAwesomeIcon icon, Vector4 color, string name, string help, bool open, bool narrow)
+    private static bool DrawMenuRow(string id, FontAwesomeIcon icon, Vector4 color, string name, string help, bool open, bool narrow, bool dot = false)
     {
         var scale = ImGuiHelpers.GlobalScale;
         var start = Im.Cursor.ScreenPosition;
@@ -199,6 +206,8 @@ public sealed class MainWindow : LunaWindow, IDisposable
         if (open)
             dl.Shape.RectangleFilled(start + new Vector2(0f, 6f * scale), start + new Vector2(3f * scale, size.Y - 6f * scale), Paint(color, 1f), 2f * scale);
         NeuroStyle.Icon(icon, start + new Vector2(narrow ? size.X * 0.5f : 22f * scale, size.Y * 0.5f), color);
+        if (dot)
+            dl.Shape.CircleFilled(start + new Vector2(size.X - (narrow ? 8f : 12f) * scale, narrow ? 9f * scale : size.Y * 0.5f), 3.5f * scale, Paint(NeuroStyle.Selected, 1f));
         if (!narrow)
             dl.Text(start + new Vector2(42f * scale, MathF.Round((size.Y - Im.Style.TextHeight) * 0.5f)), Paint(open ? NeuroStyle.Bright : new Vector4(0.74f, 0.72f, 0.81f, 1f), 1f), name);
         return clicked;
@@ -279,7 +288,7 @@ public sealed class MainWindow : LunaWindow, IDisposable
         => _framework.RunOnTick(() =>
         {
             // Opened again meanwhile, so everything is needed.
-            if (!_disposed && !IsOpen && closed == _closed && !_view.Rest())
+            if (!_disposed && !IsOpen && closed == _closed && !(_motion.Clear() & _view.Rest()))
                 RestLater(closed);
         }, TimeSpan.FromSeconds(10));
 }

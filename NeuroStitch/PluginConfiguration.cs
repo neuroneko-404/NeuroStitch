@@ -17,6 +17,9 @@ public sealed class PluginConfiguration
         /// <summary>The version of the patch notes that were shown last.</summary>
         public string ReadNotes { get; set; } = string.Empty;
 
+        /// <summary>New functions whose page was opened, so the menu has no dot for them any more.</summary>
+        public HashSet<string> SeenNews { get; set; } = new();
+
         /// <summary>The parts of a page that are folded away.</summary>
         public HashSet<string> FoldedSections { get; set; } = new();
 

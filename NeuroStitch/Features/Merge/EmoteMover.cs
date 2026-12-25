@@ -6,11 +6,14 @@ using Penumbra.GameData.Enums;
 namespace NeuroStitch.Features.Merge;
 
 /// <summary>
-/// Makes a copy of a mod with idles or dances, where every animation gets a list in Penumbra to pick the emote it plays on.
+/// Makes a copy of a mod with idles or dances, where animations play on other emotes. Each of those gets a list in Penumbra to turn them on and off.
 /// The mod it reads is never changed, and the movements stay exactly the same.
 /// </summary>
 public static partial class EmoteMover
 {
+    /// <summary>More does not fit in one list of Penumbra.</summary>
+    public const int MostPlaces = 32;
+
     public enum Kind
     {
         Standing,
@@ -31,7 +34,8 @@ public static partial class EmoteMover
     /// <summary>One animation of a mod.</summary>
     /// <param name="On">What it is on in the mod.</param>
     /// <param name="Bytes">How large its files are together.</param>
-    public sealed record Animation(int Number, string Name, Place On, long Bytes);
+    /// <param name="Files">Where the movement is on the disk, by race.</param>
+    public sealed record Animation(int Number, string Name, Place On, long Bytes, IReadOnlyDictionary<ushort, string> Files);
 
     [GeneratedRegex(@"^chara/human/c(?<race>\d{4})/animation/a0001/bt_common/(?<key>[^.]+)\.pap$")]
     private static partial Regex PapRegex();
@@ -80,6 +84,10 @@ public static partial class EmoteMover
         return places.Values.OrderBy(p => p.Kind).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
+    /// <summary>The name that the game asks for when it plays an emote.</summary>
+    public static string NameOf(string key, Func<string, byte[]?> read)
+        => ModMover.AllRaces.OrderBy(r => r.Race).Select(r => read(PapPath(r.Race, key))).OfType<byte[]>().Select(b => PapNames.Of(b)).FirstOrDefault(n => n is { Count: > 0 })?[0] ?? string.Empty;
+
     /// <summary>The animations of a mod.</summary>
     public static List<Animation> AnimationsOf(string folder, IReadOnlyList<Place> places)
         => new Work(new ModMerger.Source(folder, string.Empty), places, null).Animations();
@@ -119,10 +127,9 @@ public static partial class EmoteMover
         return found.OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase).ThenBy(f => f.Folder, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    /// <param name="animations">The numbers of the animations to take along.</param>
-    /// <param name="onto">What each of them can be put on, next to what it is on already.</param>
-    public static ModMover.Plan Make(ModMerger.Source source, string name, IReadOnlyCollection<int> animations, IReadOnlyCollection<Place> onto, IReadOnlyList<Place> places, ModMover.Game game)
-        => new Work(source, places, game).Make(name, animations, onto);
+    /// <param name="onto">By the number of an animation: everything it has to play on. Without what it is on now, it is taken off there. The others stay as they are.</param>
+    public static ModMover.Plan Make(ModMerger.Source source, string name, IReadOnlyDictionary<int, IReadOnlyCollection<Place>> onto, IReadOnlyList<Place> places, ModMover.Game game)
+        => new Work(source, places, game).Make(name, onto);
 
     private sealed class Work
     {
@@ -149,6 +156,8 @@ public static partial class EmoteMover
         private readonly Dictionary<string, (string From, string To)> _copies = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<(string File, string From, string To), string?> _made = [];
         private readonly List<(string From, string To, Func<byte[], byte[]> Change)> _changes = [];
+        /// <summary>Names of its own that the maker of the mod gave to an animation, by the emote it is on.</summary>
+        private readonly Dictionary<(string Key, bool Start), HashSet<string>> _ownNames = [];
         private readonly HashSet<string> _taken = new(StringComparer.OrdinalIgnoreCase);
 
         public Work(ModMerger.Source source, IReadOnlyList<Place> places, ModMover.Game? game)
@@ -239,7 +248,8 @@ public static partial class EmoteMover
 
         public List<Animation> Animations()
             => Named().Select((p, i) => new Animation(i, p.Name, p.Part.On, p.Part.Main.Values.Concat(p.Part.Start.Values).Distinct(StringComparer.OrdinalIgnoreCase)
-                .Select(OnDisk).OfType<string>().Sum(f => new FileInfo(f).Length))).ToList();
+                .Select(OnDisk).OfType<string>().Sum(f => new FileInfo(f).Length),
+                p.Part.Main.Where(m => OnDisk(m.Value) != null).ToDictionary(m => m.Key, m => OnDisk(m.Value)!))).ToList();
 
         public (List<Place> All, List<Place> Now) Uses()
         {
@@ -264,26 +274,34 @@ public static partial class EmoteMover
         private static int PriorityOf(JObject? part)
             => part?["Priority"] is { Type: JTokenType.Integer } priority ? (int)priority : 0;
 
-        public ModMover.Plan Make(string name, IReadOnlyCollection<int> animations, IReadOnlyCollection<Place> onto)
+        public ModMover.Plan Make(string name, IReadOnlyDictionary<int, IReadOnlyCollection<Place>> onto)
         {
             var named = Named();
-            var picked = named.Where((_, i) => animations.Contains(i)).ToList();
+            var picked = new List<(Part Part, string Name, List<Place> Onto)>();
+            for (var i = 0; i < named.Count; i++)
+            {
+                if (onto.TryGetValue(i, out var wanted) && wanted.Count > 0 && !(wanted.Count == 1 && wanted.First() == named[i].Part.On))
+                    picked.Add((named[i].Part, named[i].Name, wanted.Distinct().OrderBy(p => p != named[i].Part.On).Take(MostPlaces).ToList()));
+            }
+
             if (picked.Count == 0)
-                throw new InvalidDataException("No animation was picked.");
+                throw new IOException("Nothing was picked to change.");
+
+            // An option can have more animations. It becomes a list, so the others in it need one too.
+            foreach (var (part, title) in named.Where(n => n.Part.Group != null && picked.All(p => p.Part != n.Part) && picked.Any(p => p.Part.Data == n.Part.Data)).ToList())
+                picked.Add((part, title, [part.On]));
 
             // Only one of them can be on the same emote at the start: the one that the mod shows now.
-            var on = picked.Where(p => IsChosen(p.Part)).GroupBy(p => p.Part.On)
-                .Select(g => g.OrderBy(p => PriorityOf(p.Part.Group)).ThenBy(p => PriorityOf(p.Part.Data)).ThenBy(p => p.Part.Group == null ? -1 : _groups.IndexOf(p.Part.Group)).Last().Part).ToHashSet();
-            if (on.Count == 0)
-                on.Add(picked[0].Part);
+            var on = _parts.Where(p => p.Main.Count > 0 && IsChosen(p)).GroupBy(p => p.On)
+                .Select(g => g.OrderBy(p => PriorityOf(p.Group)).ThenBy(p => PriorityOf(p.Data)).ThenBy(p => p.Group == null ? -1 : _groups.IndexOf(p.Group)).Last()).ToHashSet();
 
-            // How they begin has to go along to every emote they can be put on now.
+            // How they begin has to go along to every emote they are put on now.
             foreach (var part in _parts.Where(p => p.Main.Count == 0 && !_parts.Any(o => o.Data == p.Data && o.Main.Count > 0)).ToList())
             {
                 if (part.Data["Files"] is not JObject files)
                     continue;
 
-                foreach (var place in onto.Where(p => p != part.On && picked.Any(a => a.Part.On == part.On)))
+                foreach (var place in picked.Where(a => a.Part.On == part.On).SelectMany(a => a.Onto).Distinct().Where(p => p != part.On))
                 {
                     foreach (var (path, file) in Moved(part.Start, part.On, part.On.Start, place, place.Start))
                         files[path] = file;
@@ -292,38 +310,54 @@ public static partial class EmoteMover
 
             var priority = _groups.OfType<JObject>().Select(g => PriorityOf(g)).DefaultIfEmpty(0).Max();
             var lists = new List<JObject>();
+            var moved = new HashSet<Part>();
             var stuck = new List<string>();
-            foreach (var (part, title) in picked)
+            var taken = new HashSet<Place>();
+            foreach (var (part, title, wanted) in picked)
             {
-                var options = new JArray(NewOption("Off", "This animation does not play."));
-                options.Add(Option(part, part.On, $"{part.On.Name} (as made)"));
-                foreach (var place in onto.Where(p => p != part.On))
+                var options = new JArray();
+                ulong ticks = 0;
+                var others = 0;
+                foreach (var place in wanted)
                 {
-                    if (Option(part, place, place.Name) is { } option)
-                        options.Add(option);
+                    if (Option(part, place, place == part.On ? $"{place.Name} (as made)" : place.Name) is not { } option)
+                        continue;
+
+                    if ((place != part.On || on.Contains(part)) && taken.Add(place))
+                        ticks |= 1ul << options.Count;
+                    others += place != part.On ? 1 : 0;
+                    options.Add(option);
                 }
 
-                if (options.Count == 2 && onto.Any(p => p != part.On))
+                if (others < wanted.Count(p => p != part.On))
                     stuck.Add(title);
+                // Without a new place it stays where it was.
+                if (options.Count == 0 || others == 0 && wanted.Any(p => p != part.On))
+                    continue;
+
+                moved.Add(part);
                 lists.Add(new JObject
                 {
-                    ["Id"] = Guid.NewGuid().ToString(), ["Name"] = title, ["Description"] = "Pick what this animation plays on.", ["Priority"] = ++priority,
-                    ["Type"] = "Single", ["DefaultSettings"] = on.Contains(part) ? 1 : 0, ["Options"] = options,
+                    ["Id"] = Guid.NewGuid().ToString(), ["Name"] = title, ["Description"] = "Tick everything this animation has to play on.", ["Priority"] = ++priority,
+                    ["Type"] = "Multi", ["DefaultSettings"] = ticks, ["Options"] = options,
                 });
             }
 
+            if (moved.All(p => picked.First(a => a.Part == p).Onto is [var only] && only == p.On))
+                throw new IOException("This animation is made in a special way, so it can not play on something else.");
             if (stuck.Count > 0)
-                _notes.Add($"These are made in a special way, so they can only stay where they were: {string.Join(", ", stuck)}.");
-            RemoveMoved();
+                _notes.Add($"These are made in a special way, so they could not go everywhere you picked: {string.Join(", ", stuck)}.");
+            // An option goes away as a whole, so not if something in it has to stay.
+            RemoveMoved(moved.Where(p => p.Group == null || picked.All(a => a.Part.Data != p.Data || moved.Contains(a.Part))).ToHashSet());
             foreach (var list in lists)
                 _groups.Add(list);
             return Finish(name);
         }
 
         /// <summary>Takes the animations out of where they were. What else is in there stays, except in options that became a list.</summary>
-        private void RemoveMoved()
+        private void RemoveMoved(HashSet<Part> moved)
         {
-            foreach (var part in _parts.Where(p => p.Main.Count > 0 && p.Group == null))
+            foreach (var part in moved.Where(p => p.Group == null))
             {
                 foreach (var entry in ((JObject)_always["Files"]!).Properties().Where(p => PapRegex().Match(Norm(p.Name)) is { Success: true } match
                     && (match.Groups["key"].Value == part.On.Key || match.Groups["key"].Value == part.On.Start)).ToList())
@@ -332,7 +366,7 @@ public static partial class EmoteMover
 
             foreach (var group in _groups.OfType<JObject>().ToList())
             {
-                var gone = _parts.Where(p => p.Main.Count > 0 && p.Group == group).Select(p => p.Data).Distinct().ToList();
+                var gone = moved.Where(p => p.Group == group).Select(p => p.Data).Distinct().ToList();
                 if (gone.Count == 0)
                     continue;
 
@@ -354,7 +388,11 @@ public static partial class EmoteMover
                 }
                 else
                 {
-                    group["DefaultSettings"] = Math.Max(0, kept.FindIndex(o => (ulong)old.IndexOf(o) == chosen));
+                    var stays = kept.FindIndex(o => (ulong)old.IndexOf(o) == chosen);
+                    group["DefaultSettings"] = Math.Max(0, stays);
+                    // The one that was picked has its own list now. Nothing else may start to play because of that.
+                    if (stays < 0)
+                        kept[0].AddBeforeSelf(NewOption("Off", "Nothing of this list."));
                 }
 
                 foreach (var data in gone)
@@ -444,7 +482,7 @@ public static partial class EmoteMover
                 var file = there.FirstOrDefault(t => t.Race == race).File ?? there.GroupBy(t => t.File, StringComparer.OrdinalIgnoreCase).MaxBy(g => g.Count())!.Key;
                 foreach (var (at, own) in there.Where(t => t.Race != race && !t.File.Equals(file, StringComparison.OrdinalIgnoreCase)).Append((race, file)))
                 {
-                    if (Changed(own, from, to, false) is { } made)
+                    if (Changed(own, from, to, false, fromKey == from.Start) is { } made)
                         result[PapPath(at, toKey)] = made;
                 }
             }
@@ -471,7 +509,7 @@ public static partial class EmoteMover
         }
 
         /// <summary>A file of the mod with the names of another emote in it. It is made when the mod is written.</summary>
-        private string? Changed(string relative, Place from, Place to, bool timeline)
+        private string? Changed(string relative, Place from, Place to, bool timeline, bool start = false)
         {
             if (_made.TryGetValue((relative, from.Key, to.Key), out var known))
                 return known;
@@ -485,6 +523,17 @@ public static partial class EmoteMover
             {
                 if (old.Length > 0 && wanted.Length > 0)
                     names.TryAdd(old, wanted);
+            }
+
+            // Some makers give it a name of their own. If there is only one animation in the file, there is no doubt which one it is.
+            if (NameIn(start ? to.Start : to.Key) is { Length: > 0 } wants)
+            {
+                if (!_ownNames.TryGetValue((from.Key, start), out var given))
+                    _ownNames[(from.Key, start)] = given = [];
+                if (!timeline && PapNames.Of(File.ReadAllBytes(disk)) is [var single] && single.Length > 0 && !names.ContainsKey(single))
+                    given.Add(single);
+                foreach (var own in given)
+                    names.TryAdd(own, wants);
             }
 
             byte[]? Change(byte[] bytes)
@@ -543,7 +592,7 @@ public static partial class EmoteMover
             _meta["Identifier"] = Guid.NewGuid().ToString();
             _meta["LastWrite"] = DateTime.UtcNow.ToString("O");
             _meta["Name"] = name.Trim().Length > 0 ? name.Trim() : old;
-            _meta["Description"] = $"Every animation has a list to pick what it plays on. If two are on the same one, the last in the lists plays.\nMade with Neuro Stitch, from: {old}\n\n{(string?)_meta["Description"]}".Trim();
+            _meta["Description"] = $"Every animation that was moved has a list with everything it plays on. Take a tick away to stop it there. If two are on the same one, only one of them plays.\nMade with Neuro Stitch, from: {old}\n\n{(string?)_meta["Description"]}".Trim();
             return new ModMover.Plan(_meta, _copies.Values.ToList(), [], _notes.Distinct().ToList()) { Changes = _changes };
         }
     }

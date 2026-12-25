@@ -41,7 +41,7 @@ Editing clothes is experimental, so back up your mods first. Neuro Stitch does n
 ## Based on
 Neuro Stitch comes from the [Neuro Bone Editor](https://github.com/neuroneko-404/NeuroBoneEditor), a modified version (fork) of [Customize+](https://github.com/Aether-Tools/CustomizePlus) by [Risa](https://github.com/RisaDev/) and contributors. It is not made or supported by the Customize+ team, so please do not ask them for help with it.
 
-It uses the libraries of [Penumbra and Glamourer](https://github.com/Ottermandias), [ECommons](https://github.com/NightmareXIV/ECommons) and [Dalamud](https://github.com/goatcorp/Dalamud).
+It uses the libraries of [Penumbra and Glamourer](https://github.com/Ottermandias), [ECommons](https://github.com/NightmareXIV/ECommons) and [Dalamud](https://github.com/goatcorp/Dalamud). How to play an animation file was learned from [VFXEditor](https://github.com/0ceal0t/Dalamud-VFXEditor) (MIT License).
 
 ## License
 Copyright (C) 2026 OnlyCats (neuroneko-404)

@@ -15,7 +15,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
     private sealed record Result(string Folder, string Name, string Problem, List<string> Notes);
 
     private List<(string Folder, string Name)> _list = [];
-    private bool _choosing;
+    private long _drawn = long.MinValue / 2;
     private string _search = string.Empty;
     private (string Folder, string Name)? _mod;
     private List<ModMover.Piece> _pieces = [];
@@ -42,8 +42,19 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
 
         using (Im.Disabled(_making != null))
         {
-            DrawMod();
-            if (_mod != null && _pieces.Count > 0)
+            if (_mod is not { } mod)
+            {
+                var now = Environment.TickCount64;
+                if (now - _drawn > 1000)
+                    ListMods();
+                _drawn = now;
+                DrawMessage();
+                DrawList();
+                return;
+            }
+
+            DrawMod(mod);
+            if (_pieces.Count > 0)
             {
                 DrawItems();
                 DrawRaces();
@@ -54,22 +65,23 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
         DrawMessage();
     }
 
-    private void DrawMod()
+    private void DrawMod((string Folder, string Name) mod)
     {
-        NeuroStyle.Section("1. The mod", string.Empty, NeuroStyle.Choice);
-        if (NeuroStyle.Button(_mod?.Name ?? "Choose a mod", "changemod", _mod == null ? NeuroStyle.Choice : NeuroStyle.Selected, Wide))
+        if (NeuroStyle.Back("changeback"))
         {
-            (_choosing, _search) = (!_choosing, string.Empty);
-            if (_choosing)
-                ListMods();
+            (_mod, _pieces, _message, _canTurnOff) = (null, [], string.Empty, false);
+            return;
         }
 
-        if (!_choosing)
-            return;
+        NeuroStyle.Section(mod.Name, string.Empty, NeuroStyle.Selected);
+    }
 
+    private void DrawList()
+    {
+        NeuroStyle.Section("Click a mod", string.Empty, NeuroStyle.Choice);
         Im.Item.SetNextWidthFull();
         Im.Input.Text("##searchchange"u8, ref _search, "Search your mods..."u8, maxLength: 64);
-        using var list = Im.Child.Begin("changelist"u8, new Vector2(0, 300f * ImGuiHelpers.GlobalScale), true);
+        using var list = Im.Child.Begin("changelist"u8, new Vector2(0, MathF.Max(200f * ImGuiHelpers.GlobalScale, Im.ContentRegion.Available.Y)), true);
         if (!list)
             return;
 
@@ -96,7 +108,6 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
         }
         catch (Exception ex)
         {
-            _choosing = false;
             (_message, _wrong) = ("Could not ask Penumbra for your mods. Is it loaded?", true);
             logger.Problem($"Listing the mods failed: {ex}");
         }
@@ -104,7 +115,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
 
     private void SetMod((string Folder, string Name) mod)
     {
-        (_choosing, _mod, _pieces, _open, _name, _message, _canTurnOff) = (false, mod, [], string.Empty, string.Empty, string.Empty, false);
+        (_mod, _pieces, _open, _name, _message, _canTurnOff) = (mod, [], string.Empty, string.Empty, string.Empty, false);
         _moves.Clear();
         _races.Clear();
         try
@@ -128,7 +139,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
 
     private void DrawItems()
     {
-        NeuroStyle.Section("2. Which item", "Click a piece to put it on another item. Skip this if you only want more races.", NeuroStyle.Choice);
+        NeuroStyle.Section("1. Which item", "Click a piece to put it on another item. Skip this if you only want more races.", NeuroStyle.Choice);
         foreach (var piece in _pieces)
         {
             using var id = Im.Id.Push(piece.Key);
@@ -199,7 +210,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
 
     private void DrawRaces()
     {
-        NeuroStyle.Section("3. Which races", "Tick the ones it has to work for too. Skip this if it is fine already.", NeuroStyle.Choice);
+        NeuroStyle.Section("2. Which races", "Tick the ones it has to work for too. Skip this if it is fine already.", NeuroStyle.Choice);
         var half = ModMover.AllRaces.Length / 2;
         var column = MathF.Max(1f, Im.ContentRegion.Available.X * 0.5f);
         for (var i = 0; i < half; i++)
@@ -234,7 +245,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
 
     private void DrawMake()
     {
-        NeuroStyle.Section("4. Make it", string.Empty, NeuroStyle.Choice);
+        NeuroStyle.Section("3. Make it", string.Empty, NeuroStyle.Choice);
         var ready = _moves.Count > 0 || _races.Count > 0;
         if (ready)
         {

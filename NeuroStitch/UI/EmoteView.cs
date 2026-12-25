@@ -7,7 +7,7 @@ using NeuroStitch.Features.Sculpt;
 namespace NeuroStitch.UI;
 
 /// <summary>The page where the animations of a mod get a list in Penumbra to pick the idle or dance they play on.</summary>
-public sealed class EmoteView(MergeLive live, SculptLive game, Logger logger)
+public sealed class EmoteView(MergeLive live, SculptLive game, MotionView motion, Logger logger)
 {
     private sealed record Result(string Folder, string Name, string Problem, List<string> Notes);
 
@@ -29,14 +29,15 @@ public sealed class EmoteView(MergeLive live, SculptLive game, Logger logger)
     private bool _searched;
     private EmoteMover.Kind? _kind;
     private long _drawn = long.MinValue / 2;
-    private bool _choosing = true;
     private string _search = string.Empty;
     private (string Folder, string Name)? _mod;
     private Task<List<EmoteMover.Animation>>? _reading;
     private List<EmoteMover.Animation> _animations = [];
-    private readonly HashSet<int> _picked = [];
-    private readonly HashSet<EmoteMover.Place> _onto = [];
-    private readonly HashSet<EmoteMover.Kind> _open = [];
+    private int _from;
+    private EmoteMover.Kind _to;
+
+    /// <summary>What every animation has to play on, by its number. At first that is what it is on now.</summary>
+    private readonly Dictionary<int, HashSet<EmoteMover.Place>> _onto = [];
     private string _name = string.Empty;
     private Task<Result>? _making;
     private string _message = string.Empty;
@@ -56,20 +57,27 @@ public sealed class EmoteView(MergeLive live, SculptLive game, Logger logger)
         if (now - _drawn > 1000)
             FindMods();
         _drawn = now;
-        NeuroStyle.Note("Makes a copy of an animation mod where you pick in Penumbra which idle or dance it plays on. Your old mod stays as it is.");
+        NeuroStyle.Note("Puts the idle or dance of a mod on another one, or on more of them.");
         using var page = Im.Child.Begin("emotepage"u8, new Vector2(0, 0), false);
         if (!page)
             return;
 
         using (Im.Disabled(_making != null))
         {
-            DrawMod();
+            // One thing at a time: first the list, and then only the mod that was picked.
+            if (_mod is not { } mod)
+            {
+                DrawMessage();
+                DrawList();
+                return;
+            }
+
+            DrawMod(mod);
             if (_reading != null)
                 NeuroStyle.Note("Looking at the mod...");
-            if (_mod != null && _animations.Count > 0)
+            else if (_animations.Count > 0)
             {
-                DrawAnimations();
-                DrawPlaces();
+                DrawFromTo();
                 DrawMake();
             }
         }
@@ -77,34 +85,146 @@ public sealed class EmoteView(MergeLive live, SculptLive game, Logger logger)
         DrawMessage();
     }
 
-    private void DrawMod()
+    private void DrawList()
     {
-        NeuroStyle.Section("1. The mod", string.Empty, NeuroStyle.Choice);
-        if (_mod is { } mod)
-        {
-            if (NeuroStyle.Button(mod.Name, "emotemod", NeuroStyle.Selected, Wide))
-            {
-                (_choosing, _search) = (!_choosing, string.Empty);
-                if (_choosing)
-                    FindMods();
-            }
-
-            CtrlHelper.AddHoverText(_choosing ? "Click to keep this mod." : "Click to choose another mod.");
-            if (_found.FirstOrDefault(f => f.Folder == mod.Folder) is { } known)
-                NeuroStyle.Note(known is { On: true, Now.Count: > 0 } ? $"Plays now on: {Names(known.Now)}." : $"Made for: {Names(known.Uses)}.");
-        }
-
-        if (!_choosing)
-            return;
-
+        NeuroStyle.Section("Click a mod", "Behind it you see what it plays on.", NeuroStyle.Choice);
         DrawKinds();
         Im.Item.SetNextWidthFull();
         Im.Input.Text("##searchemote"u8, ref _search, "Search a mod, idle or dance..."u8, maxLength: 64);
-        var height = _mod == null ? MathF.Max(200f * ImGuiHelpers.GlobalScale, Im.ContentRegion.Available.Y - Im.Style.ItemSpacing.Y - (_message.Length > 0 ? 4f * Im.Style.FrameHeight : 0)) : 300f * ImGuiHelpers.GlobalScale;
-        using var list = Im.Child.Begin("emotelist"u8, new Vector2(0, height), true);
+        using var list = Im.Child.Begin("emotelist"u8, new Vector2(0, MathF.Max(200f * ImGuiHelpers.GlobalScale, Im.ContentRegion.Available.Y)), true);
         if (list)
             DrawFound();
     }
+
+    private void DrawMod((string Folder, string Name) mod)
+    {
+        if (NeuroStyle.Back("emoteback"))
+        {
+            (_mod, _animations, _message, _canTurnOff) = (null, [], string.Empty, false);
+            motion.Clear();
+            FindMods();
+            return;
+        }
+
+        Im.Line.Same();
+        if (NeuroStyle.Button(motion.On ? "Hide 3D" : "Show in 3D", "emote3d", motion.On ? NeuroStyle.Selected : NeuroStyle.Choice, new Vector2(140f * ImGuiHelpers.GlobalScale, NeuroStyle.TallButton)))
+            motion.Toggle();
+        CtrlHelper.AddHoverText(motion.On ? "Takes the 3D view away." : "Shows your character doing the animation. Your character in the game does not move.");
+        if (NeuroNews.IsNew(NeuroNews.Motion))
+        {
+            Im.Line.Same();
+            Im.Text("NEW"u8, NeuroStyle.Peach);
+        }
+
+        NeuroStyle.Section(mod.Name, string.Empty, NeuroStyle.Selected);
+    }
+
+    /// <summary>On the left what the mod has, on the right where that has to play.</summary>
+    private void DrawFromTo()
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        var below = NeuroStyle.TallButton + 5f * Im.Style.FrameHeight + (_message.Length > 0 ? 6f * Im.Style.FrameHeight : 0);
+        var height = MathF.Max(240f * scale, Im.ContentRegion.Available.Y - below);
+        var wide = MathF.Floor(Im.ContentRegion.Available.X * (motion.On ? 0.24f : 0.36f));
+        using (var from = Im.Child.Begin("emotefrom"u8, new Vector2(wide, height), true))
+        {
+            if (from)
+            {
+                NeuroStyle.Section("From", _animations.Count > 1 ? "Click the one you want to move." : string.Empty, NeuroStyle.Choice);
+                foreach (var animation in _animations)
+                    DrawFrom(animation);
+            }
+        }
+
+        Im.Line.Same();
+        var chosen = _animations[Math.Clamp(_from, 0, _animations.Count - 1)];
+        using (var to = Im.Child.Begin("emoteto"u8, new Vector2(motion.On ? MathF.Floor(Im.ContentRegion.Available.X * 0.55f) : 0, height), true))
+        {
+            if (to)
+                DrawTo(chosen);
+        }
+
+        if (!motion.On)
+            return;
+
+        Im.Line.Same();
+        using var shown = Im.Child.Begin("emotemotion"u8, new Vector2(0, height), true);
+        if (shown)
+            motion.Draw(chosen, _mod?.Folder ?? string.Empty, key => EmoteMover.NameOf(key, path => game.InGame(path) ? game.ReadFile(path, path) : null));
+    }
+
+    private void DrawFrom(EmoteMover.Animation animation)
+    {
+        using var id = Im.Id.Push(animation.Number);
+        var title = animation.Name == animation.On.Name ? animation.Name : $"{animation.Name}  ({animation.On.Name})";
+        if (NeuroStyle.Button(title, "from", _from == animation.Number ? NeuroStyle.Selected : NeuroStyle.Choice, new Vector2(MathF.Max(1f, Im.ContentRegion.Available.X), 0)))
+            (_from, _to) = (animation.Number, TabOf(animation.On));
+        CtrlHelper.AddHoverText($"{animation.Name}\nPlays now on: {animation.On.Name}");
+        if (IsChanged(animation))
+            NeuroStyle.Note($"> {Names(Targets(animation))}");
+    }
+
+    private void DrawTo(EmoteMover.Animation animation)
+    {
+        var onto = _onto[animation.Number];
+        NeuroStyle.Section($"{animation.On.Name} to", "Click where it has to play. You can pick more than one. Pink is on.", NeuroStyle.Choice);
+        var kinds = Kinds.Where(k => game.Emotes.Any(p => p.Loops && p.Kind == k.Kind)).ToList();
+        var perRow = Im.ContentRegion.Available.X > 900f * ImGuiHelpers.GlobalScale ? kinds.Count : 3;
+        var tab = Part(perRow);
+        for (var i = 0; i < kinds.Count; i++)
+        {
+            var (kind, name) = kinds[i];
+            var count = onto.Count(p => p.Kind == kind);
+            if (i % perRow > 0)
+                Im.Line.Same();
+            if (NeuroStyle.Button($"{(kind == EmoteMover.Kind.Other ? "Other emotes" : name)}{(count > 0 ? $" ({count})" : string.Empty)}###tab{i}", $"tab{i}", _to == kind ? NeuroStyle.Selected : NeuroStyle.Choice, tab))
+                _to = kind;
+        }
+
+        Im.Line.Spacing();
+        // What it is on now comes first, whatever is shown below.
+        var places = game.Emotes.Where(p => p.Loops && p.Kind == _to && p != animation.On).Prepend(animation.On).ToList();
+        var columns = Math.Max(2, (int)(Im.ContentRegion.Available.X / (190f * ImGuiHelpers.GlobalScale)));
+        var size = Part(columns);
+        for (var i = 0; i < places.Count; i++)
+        {
+            var place = places[i];
+            var on = onto.Contains(place);
+            if (i % columns > 0)
+                Im.Line.Same();
+            if (NeuroStyle.Button($"{place.Name}{(i == 0 ? " (now)" : string.Empty)}###{place.Key}", place.Key, on ? NeuroStyle.Selected : NeuroStyle.Choice, size))
+            {
+                _message = string.Empty;
+                if (on)
+                    onto.Remove(place);
+                else if (onto.Count < EmoteMover.MostPlaces)
+                    onto.Add(place);
+                else
+                    (_message, _wrong) = ($"One animation can play on at most {EmoteMover.MostPlaces}.", true);
+            }
+
+            var other = Changed.FirstOrDefault(a => a != animation && _onto[a.Number].Contains(place));
+            CtrlHelper.AddHoverText((i == 0 ? on ? "It stays here too. Click to take it off here." : "It is taken off here. Click to keep it here too." : on ? "Click to take it off here." : "Click to let it play here.")
+                + (place.Hint.Length > 0 ? $"\n{place.Hint}" : string.Empty)
+                + (other != null ? $"\n\n{other.Name} is on this too. Only one of them can play." : string.Empty));
+        }
+    }
+
+    private static Vector2 Part(int perRow)
+        => new(MathF.Max(1f, MathF.Floor((Im.ContentRegion.Available.X - (perRow - 1) * Im.Style.ItemSpacing.X) / perRow)), 0);
+
+    // What is on an emote that plays once goes to one that keeps going, and those are mostly dances.
+    private static EmoteMover.Kind TabOf(EmoteMover.Place on)
+        => on.Kind == EmoteMover.Kind.Other ? EmoteMover.Kind.Dance : on.Kind;
+
+    private bool IsChanged(EmoteMover.Animation animation)
+        => _onto[animation.Number] is { Count: > 0 } onto && (onto.Count > 1 || !onto.Contains(animation.On));
+
+    private IEnumerable<EmoteMover.Animation> Changed
+        => _animations.Where(IsChanged);
+
+    private IEnumerable<EmoteMover.Place> Targets(EmoteMover.Animation animation)
+        => _onto[animation.Number].OrderBy(p => p != animation.On).ThenBy(p => p.Kind).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>What to show: everything, or only mods with dances and so on.</summary>
     private void DrawKinds()
@@ -242,10 +362,8 @@ public sealed class EmoteView(MergeLive live, SculptLive game, Logger logger)
 
     private void SetMod((string Folder, string Name) mod)
     {
-        (_choosing, _mod, _animations, _name, _message, _canTurnOff) = (false, mod, [], string.Empty, string.Empty, false);
-        _picked.Clear();
+        (_mod, _animations, _name, _message, _canTurnOff) = (mod, [], string.Empty, string.Empty, false);
         _onto.Clear();
-        _open.Clear();
         try
         {
             var (folder, places) = (Path.Combine(live.ModRoot, mod.Folder), game.Emotes);
@@ -264,6 +382,9 @@ public sealed class EmoteView(MergeLive live, SculptLive game, Logger logger)
             return;
 
         _reading = null;
+        if (_mod == null)
+            return;
+
         if (reading.Exception is { } ex)
         {
             (_message, _wrong) = ("This mod could not be read.", true);
@@ -274,127 +395,39 @@ public sealed class EmoteView(MergeLive live, SculptLive game, Logger logger)
         _animations = reading.Result;
         if (_animations.Count == 0)
         {
-            (_choosing, _mod) = (true, null);
+            _mod = null;
             (_message, _wrong) = ("There is nothing in this mod that can play on another idle or dance. Pick another one.", true);
             return;
         }
 
-        _picked.UnionWith(_animations.Select(a => a.Number));
-        // What is on a dance or another emote is most likely a dance.
-        _open.UnionWith(_animations.Select(a => a.On.Kind is EmoteMover.Kind.Other ? EmoteMover.Kind.Dance : a.On.Kind));
-        _onto.UnionWith(game.Emotes.Where(p => p.Loops && _open.Contains(p.Kind)));
-    }
-
-    private void DrawAnimations()
-    {
-        if (_animations.Count == 1)
-            return;
-
-        NeuroStyle.Section("Which animations", "Each one gets its own list in Penumbra.", NeuroStyle.Choice);
-        DrawAll("animations", _animations.Select(a => a.Number).ToList(), _picked);
-        DrawColumns(_animations, animation =>
-        {
-            Tick($"{animation.Name}###animation{animation.Number}", animation.Number, _picked);
-            CtrlHelper.AddHoverText($"Now on {animation.On.Name}.");
-        });
-    }
-
-    private void DrawPlaces()
-    {
-        NeuroStyle.Section("2. Where they can play", "Everything you tick here is in the list in Penumbra. What the mod is on now is always in it.", NeuroStyle.Choice);
-        foreach (var (kind, name) in Kinds)
-        {
-            var places = game.Emotes.Where(p => p.Loops && p.Kind == kind).ToList();
-            if (places.Count == 0)
-                continue;
-
-            using var id = Im.Id.Push(name);
-            var ticked = places.Count(_onto.Contains);
-            if (NeuroStyle.Button($"{name}: {ticked} of {places.Count}###kind", "kind", ticked > 0 ? NeuroStyle.Selected : NeuroStyle.Choice, Wide) && !_open.Remove(kind))
-                _open.Add(kind);
-            CtrlHelper.AddHoverText(_open.Contains(kind) ? "Click to close this list." : "Click to see them all.");
-            if (!_open.Contains(kind))
-                continue;
-
-            DrawAll("places", places, _onto);
-            DrawColumns(places, place =>
-            {
-                Tick($"{place.Name}###{place.Key}", place, _onto);
-                if (place.Hint.Length > 0)
-                    CtrlHelper.AddHoverText(place.Hint);
-            });
-        }
-    }
-
-    private void DrawAll<T>(string id, IReadOnlyList<T> all, HashSet<T> ticked)
-    {
-        var half = new Vector2(MathF.Max(1f, (Im.ContentRegion.Available.X - Im.Style.ItemSpacing.X) * 0.5f), 0);
-        if (NeuroStyle.Button("Tick all", $"all{id}", NeuroStyle.Choice, half))
-        {
-            ticked.UnionWith(all);
-            _message = string.Empty;
-        }
-
-        Im.Line.Same();
-        if (NeuroStyle.Button("Tick none", $"none{id}", NeuroStyle.Choice, half))
-        {
-            ticked.ExceptWith(all);
-            _message = string.Empty;
-        }
-    }
-
-    private static void DrawColumns<T>(IReadOnlyList<T> all, Action<T> draw)
-    {
-        var rows = (all.Count + 1) / 2;
-        var column = MathF.Max(1f, Im.ContentRegion.Available.X * 0.5f);
-        for (var i = 0; i < rows; i++)
-        {
-            draw(all[i]);
-            if (i + rows >= all.Count)
-                continue;
-
-            Im.Line.Same(column);
-            draw(all[i + rows]);
-        }
-    }
-
-    private void Tick<T>(string label, T what, HashSet<T> ticked)
-    {
-        var on = ticked.Contains(what);
-        if (!CtrlHelper.Checkbox(label, ref on))
-            return;
-
-        if (on)
-            ticked.Add(what);
-        else
-            ticked.Remove(what);
-        _message = string.Empty;
+        foreach (var animation in _animations)
+            _onto[animation.Number] = [animation.On];
+        (_from, _to) = (0, TabOf(_animations[0].On));
     }
 
     private string AutoName
-        => $"{_mod?.Name} (pick where)";
+        => $"{_mod?.Name} (moved)";
 
     private void DrawMake()
     {
-        NeuroStyle.Section("3. Make it", string.Empty, NeuroStyle.Choice);
-        var ready = _picked.Count > 0 && _onto.Count > 0;
-        if (ready)
+        var changed = Changed.ToList();
+        if (changed.Count > 0)
         {
+            Im.TextWrapped(changed.Count == 1 ? $"{changed[0].On.Name}  >  {Names(Targets(changed[0]))}" : $"{changed.Count} animations get another place. You see them on the left.");
             var name = _name.Length > 0 ? _name : AutoName;
             Im.Item.SetNextWidthFull();
             if (Im.Input.Text("##emotename"u8, ref name, "Name of the new mod"u8, maxLength: 96))
                 _name = name.Trim().Length > 0 ? name : string.Empty;
             CtrlHelper.AddHoverText("The name of the new mod in Penumbra.");
-            var size = _animations.Where(a => _picked.Contains(a.Number)).Sum(a => a.Bytes * (1 + _onto.Count(p => p != a.On))) / 1048576d;
-            NeuroStyle.Note($"The new mod takes about {Math.Max(1, size):0} MB. {(size > 300 ? "Tick less to make it smaller." : string.Empty)}");
         }
 
-        using (Im.Disabled(!ready))
+        var size = changed.Sum(a => a.Bytes * _onto[a.Number].Count) / 1048576d;
+        using (Im.Disabled(changed.Count == 0))
         {
-            if (NeuroStyle.Button(_making != null ? "Making it..." : ready ? "Make the new mod" : _picked.Count == 0 ? "Tick an animation first" : "Tick an idle or dance first", "makeemote", NeuroStyle.Action, Wide))
+            if (NeuroStyle.Button(_making != null ? "Making it..." : changed.Count == 0 ? "Click on the right where it has to play" : "Make the new mod", "makeemote", NeuroStyle.Action, Wide))
                 Make((_name.Length > 0 ? _name : AutoName).Trim());
         }
-        CtrlHelper.AddHoverText("Makes a new mod and puts it in Penumbra.\nYour old mod is not changed.");
+        CtrlHelper.AddHoverText($"Makes a new mod and puts it in Penumbra. Your old mod is not changed.\nIt takes about {Math.Max(1, size):0} MB more than the old one.");
     }
 
     private void Make(string name)
@@ -406,14 +439,14 @@ public sealed class EmoteView(MergeLive live, SculptLive game, Logger logger)
         {
             var root = live.ModRoot;
             var source = live.SourceOf(root, mod.Folder, mod.Name);
-            var (places, picked) = (game.Emotes, _picked.ToList());
-            var onto = places.Where(_onto.Contains).ToList();
+            var places = game.Emotes;
+            var onto = Changed.ToDictionary(a => a.Number, a => (IReadOnlyCollection<EmoteMover.Place>)places.Where(_onto[a.Number].Contains).ToList());
             (_message, _canTurnOff) = (string.Empty, false);
             _making = Task.Run(() =>
             {
                 try
                 {
-                    var plan = EmoteMover.Make(source, name, picked, onto, places, new ModMover.Game(path => game.InGame(path) ? game.ReadFile(path, path) : null, game.InGame, null, new Dictionary<string, string>()));
+                    var plan = EmoteMover.Make(source, name, onto, places, new ModMover.Game(path => game.InGame(path) ? game.ReadFile(path, path) : null, game.InGame, null, new Dictionary<string, string>()));
                     var folder = StitchWriter.FreeFolder(root, name);
                     ModMover.Write(root, folder, plan);
                     return new Result(folder, name, string.Empty, plan.Notes);
@@ -449,7 +482,7 @@ public sealed class EmoteView(MergeLive live, SculptLive game, Logger logger)
         {
             var (on, problem) = live.Add(result.Folder, [mod.Folder]);
             _wrong = problem.Length > 0;
-            _message = (_wrong ? problem : $"Done! \"{result.Name}\" is in Penumbra{(on ? " and turned on" : ". It is off, like the old one")}.\nOpen its settings there: every animation has a list to pick what it plays on.")
+            _message = (_wrong ? problem : $"Done! \"{result.Name}\" is in Penumbra{(on ? " and turned on" : ". It is off, like the old one")}.\nIt plays on everything you picked. In its settings there you can turn each one off and on.")
                 + (result.Notes.Count > 0 ? "\n\nGood to know:\n" + string.Join("\n", result.Notes) : string.Empty);
             _canTurnOff = on;
             FindMods();

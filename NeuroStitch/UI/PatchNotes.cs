@@ -1,16 +1,18 @@
 namespace NeuroStitch.UI;
 
 /// <summary>
-/// What is new, shown once in the window after an update. Only for big versions: small ones do not touch this list, so nothing pops up for them.
+/// What is new, shown once in the window after an update. For big versions, and for small ones with a new function. At a big version only the big ones stay.
 /// </summary>
 public static class PatchNotes
 {
     /// <summary>The big version these notes are about. Empty while there has not been one.</summary>
-    public const string Version = "0.2.0.0";
+    public const string Version = "0.2.1.3";
 
     /// <summary>Behind every line: the version it came in.</summary>
     public static readonly string[] Lines =
     [
+        "New: Idles & dances shows your character doing the animation in 3D, with or without your weapon. (0.2.1.3)",
+        "Idles & dances: finds your mods by itself. Pick on the left what to move, and on the right where it has to play. (0.2.1.3)",
         "Merge mods: put a mod and its upscales together into one mod. (0.1.0.2) Choose on the left, see everything you get on the right. (0.1.0.9)",
         "Edit clothes: only the piece you change is shown. (0.1.0.9)",
         "Edit clothes: new brushes Puff, Crease, Pinch, Flatten and Protect. (0.1.0.10)",

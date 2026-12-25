@@ -24,6 +24,7 @@ public sealed class Plugin : IDalamudPlugin
                 .AddSingleton<MergeView>()
                 .AddSingleton<Features.Merge.ItemUse>()
                 .AddSingleton<ChangeView>()
+                .AddSingleton<MotionView>()
                 .AddSingleton<EmoteView>()
                 .AddSingleton<UndoView>()
                 .AddSingleton<MainWindow>()
