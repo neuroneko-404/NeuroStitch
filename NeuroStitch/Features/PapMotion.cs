@@ -255,7 +255,8 @@ public sealed unsafe class PapMotion
 
     /// <summary>How far every bone moved the skin on it, at a moment.</summary>
     /// <param name="nodes">The bones of the character. The face, hair and so on hang on the body and go along with it.</param>
-    public Dictionary<string, Matrix4x4> SkinsAt(float time, IReadOnlyList<BoneNode> nodes, IReadOnlyList<HeldWeapon>? weapons = null)
+    public Dictionary<string, Matrix4x4> SkinsAt(float time, IReadOnlyList<BoneNode> nodes, IReadOnlyList<HeldWeapon>? weapons = null,
+        IReadOnlyDictionary<string, ViewerBoneEdit>? edits = null)
     {
         var body = BodyAt(time);
         var (model, skins) = (new Matrix4x4[nodes.Count], new Dictionary<string, Matrix4x4>());
@@ -268,6 +269,15 @@ public sealed unsafe class PapMotion
                 model[i] = node.Rest * up * model[node.Parent];
             else
                 model[i] = node.Rest;
+        }
+
+        // Your own bone scaling on top, as it is in the game.
+        if (edits is { Count: > 0 })
+            ViewerTPose.Shape(nodes, model, edits);
+
+        for (var i = 0; i < nodes.Count; i++)
+        {
+            var node = nodes[i];
             // A weapon was made around the bone it hangs on, so it does not have to come from anywhere.
             foreach (var weapon in weapons ?? [])
             {

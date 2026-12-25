@@ -19,6 +19,10 @@ public sealed class MotionView(SculptLive live, ITextureProvider textures, Plugi
     private List<ViewerModelPart> _parts = [];
     private List<(HeldWeapon Held, ViewerModelPart Part)> _weapons = [];
     private bool _weaponShown;
+    // Your bone scaling, asked again every second, and a number that changes with it.
+    private Dictionary<string, ViewerBoneEdit> _shape = new();
+    private long _shapeAgain;
+    private int _shapeKey;
     private Task<(List<ViewerModelPart> Parts, List<(HeldWeapon, ViewerModelPart)> Weapons)>? _loading;
     private int _models;
     private int _body;
@@ -66,6 +70,20 @@ public sealed class MotionView(SculptLive live, ITextureProvider textures, Plugi
     {
         var scale = ImGuiHelpers.GlobalScale;
         LoadBody();
+        if (Environment.TickCount64 >= _shapeAgain)
+        {
+            _shapeAgain = Environment.TickCount64 + 1000;
+            _shape = live.ReadShape();
+            var hash = new HashCode();
+            foreach (var (bone, edit) in _shape)
+            {
+                hash.Add(bone);
+                hash.Add(edit);
+            }
+
+            _shapeKey = hash.ToHashCode();
+        }
+
         _colors.Update(() => _parts.Concat(_weapons.Select(w => w.Part)).Select(p => new BodyColors.Piece(p)), live.OwnAddress, configuration.ColorNow, configuration.UISettings.LookInFullDetail);
         var key = $"{mod}|{animation.Number}|{_models}";
         // Too early, such as right after a teleport: look again in a moment.
@@ -145,11 +163,11 @@ public sealed class MotionView(SculptLive live, ITextureProvider textures, Plugi
             var view = ClothesView.MeshViewMatrix((_room.Low + _room.High) * 0.5f, _yaw, _pitch) * Matrix4x4.CreateScale(fit, -fit, fit)
                 * Matrix4x4.CreateTranslation(size.X * 0.5f + _pan.X, size.Y * 0.5f + _pan.Y, 0f);
             var (width, height) = (Math.Clamp((int)MathF.Ceiling(size.X), 1, 4096), Math.Clamp((int)MathF.Ceiling(size.Y), 1, 4096));
-            var key = HashCode.Combine(_time, _shown, view, width, height, _menu.Key, HashCode.Combine(_body, _weaponShown, _colors.Version));
+            var key = HashCode.Combine(_time, _shown, view, width, height, _menu.Key, HashCode.Combine(_body, _weaponShown, _colors.Version, _shapeKey));
             _picture.Update(textures, key, () =>
             {
                 var weapons = _weaponShown ? _weapons : [];
-                var skins = motion.SkinsAt(_time, _nodes, weapons.Select(w => w.Held).ToList());
+                var skins = motion.SkinsAt(_time, _nodes, weapons.Select(w => w.Held).ToList(), _shape);
                 // Without its bone a weapon would stand in the middle.
                 var parts = _parts.Where(p => _menu.IsShown(p, _parts)).Concat(weapons.Where(w => skins.ContainsKey(w.Held.Key)).Select(w => w.Part)).ToList();
                 return new PosedPicture<object>.Scene(parts, skins, view, width, height, _menu.Now(), 0, this);

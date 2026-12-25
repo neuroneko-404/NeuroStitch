@@ -93,6 +93,45 @@ public static class ViewerTPose
         }
     }
 
+    /// <summary>Puts bone edits on a skeleton that is posed already, such as one moment of an animation.</summary>
+    /// <param name="placed">Where every bone is, in the order of <paramref name="nodes"/>. Changed in place.</param>
+    public static void Shape(IReadOnlyList<BoneNode> nodes, Matrix4x4[] placed, IReadOnlyDictionary<string, ViewerBoneEdit> edits)
+    {
+        var count = nodes.Count;
+        // Repeated bones count as one, as in Apply.
+        var byName = new Dictionary<string, int>();
+        var source = new int[count];
+        var parents = new int[count];
+        for (var i = 0; i < count; i++)
+        {
+            source[i] = nodes[i].Name.Length == 0 || byName.TryAdd(nodes[i].Name, i) ? i : byName[nodes[i].Name];
+            var parent = nodes[i].Parent;
+            parents[i] = parent >= 0 && parent < i ? source[parent] : -1;
+        }
+
+        var positions = new Vector3[count];
+        var rotations = new Quaternion[count];
+        var scales = new Vector3[count];
+        for (var i = 0; i < count; i++)
+        {
+            if (source[i] == i)
+                Split(placed[i], out scales[i], out rotations[i], out positions[i]);
+        }
+
+        var below = new bool[count];
+        for (var i = 0; i < count; i++)
+        {
+            if (source[i] == i && edits.TryGetValue(nodes[i].Name, out var edit))
+                ApplyEdit(i, edit, source, parents, below, positions, rotations, scales);
+        }
+
+        for (var i = 0; i < count; i++)
+        {
+            var s = source[i];
+            placed[i] = Join(scales[s], rotations[s], positions[s]);
+        }
+    }
+
     // Arms go out to the sides at the angle of the pose; legs are turned outwards from the hip.
     private static Matrix4x4 LimbTurn(List<BoneNode> nodes, Dictionary<string, int> byName, int index, in Matrix4x4 fromParent, ViewerPose pose)
     {

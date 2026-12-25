@@ -366,6 +366,10 @@ public sealed class SculptLive : IDisposable
     public bool ReadSkeleton(List<BoneNode> nodes)
         => _objects.LocalPlayer is { } player && BoneSkeletonReader.Read(player.Address, nodes);
 
+    /// <summary>Main thread only: your bone scaling from the Neuro Bone Editor or Customize+.</summary>
+    public Dictionary<string, ViewerBoneEdit> ReadShape()
+        => _objects.LocalPlayer is { } player ? BodyShape.Read(_pi, player.ObjectIndex) : new Dictionary<string, ViewerBoneEdit>();
+
     /// <summary>The race code of your character, such as 801.</summary>
     public ushort OwnRace
         => BoneSkeletonReader.RaceCode(_objects.LocalPlayer?.Address ?? 0);
