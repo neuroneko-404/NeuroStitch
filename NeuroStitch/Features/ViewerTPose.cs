@@ -253,7 +253,7 @@ public static class ViewerTPose
         var shift = origin - oldPosition;
         var change = Matrix4x4.Identity;
         if (edit.PropagateScale)
-            change *= Matrix4x4.CreateScale((edit.ChildScaling is { } child ? oldScale * child : scales[bone]) / oldScale);
+            change *= Matrix4x4.CreateScale(Times(edit.ChildScaling is { } child ? oldScale * child : scales[bone], oldScale));
         if (edit.PropagateRotation)
             change *= Matrix4x4.CreateFromQuaternion(rotations[bone] / oldRotation);
 
@@ -269,6 +269,16 @@ public static class ViewerTPose
                 Split(Join(scales[i], rotations[i], Vector3.Zero) * change, out scales[i], out rotations[i], out _);
             positions[i] = position;
         }
+    }
+
+    // How many times larger each side became. A side that had no size stays as it is, as dividing by it
+    // would give numbers that are none, and everything below the bone would vanish from the picture.
+    private static Vector3 Times(Vector3 now, Vector3 before)
+    {
+        static float One(float now, float before)
+            => MathF.Abs(before) < 1e-6f ? 1f : now / before;
+
+        return new Vector3(One(now.X, before.X), One(now.Y, before.Y), One(now.Z, before.Z));
     }
 
     private static Matrix4x4 Join(Vector3 scale, Quaternion rotation, Vector3 position)
