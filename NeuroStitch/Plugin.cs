@@ -4,12 +4,17 @@ using NeuroStitch.UI;
 
 namespace NeuroStitch;
 
+/// <summary>
+/// The start of the plugin. Every service and page is made here, once, and gets what it needs through its constructor.
+/// A new page has to be added to the list below, and to <see cref="MainWindow"/>.
+/// </summary>
 public sealed class Plugin : IDalamudPlugin
 {
     private readonly ServiceManager? _services;
 
     public static readonly MainLogger Logger = new("NeuroStitch");
 
+    /// <summary>If anything here fails, all that was made is cleaned up and Dalamud shows that the plugin could not load.</summary>
     public Plugin(IDalamudPluginInterface pluginInterface)
     {
         try

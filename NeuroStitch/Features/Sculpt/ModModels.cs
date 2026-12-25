@@ -8,6 +8,7 @@ using Newtonsoft.Json.Linq;
 
 namespace NeuroStitch.Features.Sculpt;
 
+/// <summary>One list of options of a mod, as Penumbra shows it.</summary>
 public sealed record ModOptionGroup(string Name, bool OnlyOne, string[] Options);
 
 /// <summary>
@@ -37,6 +38,7 @@ public sealed partial class ModModels
 
     public IReadOnlyList<ModOptionGroup> Groups { get; }
 
+    /// <summary>Reads the lists of options of a mod. Throws nothing for what is missing: that is just not there.</summary>
     public ModModels(string folder)
     {
         _folder = folder;

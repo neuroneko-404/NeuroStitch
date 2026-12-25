@@ -41,6 +41,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
     private bool _wrong;
     private List<(string Folder, string Name)> _old = [];
 
+    /// <summary>The three steps under each other, and the pairs that were found while no mod is picked.</summary>
     public void Draw()
     {
         TakeResults();
@@ -112,6 +113,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
     private static Vector2 Wide
         => new(MathF.Max(Im.ContentRegion.Available.X, 1f), NeuroStyle.TallButton);
 
+    /// <summary>Asks Penumbra for the mods, and looks in the background which belong together.</summary>
     private void LookAtMods()
     {
         _looked = true;
@@ -161,6 +163,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
         }
     }
 
+    /// <summary>Takes everything that is done in the background: the pairs, the preview and the new mod.</summary>
     private void TakeResults()
     {
         if (_looking is { IsCompleted: true } looking)
@@ -213,6 +216,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
     private string AutoName
         => $"{_main?.Name} (merged)";
 
+    /// <summary>Works out what the new mod would look like, without writing anything. The number tells old answers from new ones.</summary>
     private void StartPreview()
     {
         _changed = false;
@@ -243,6 +247,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
         }
     }
 
+    /// <summary>Step 1: the mod that the others go into.</summary>
     private void DrawMain()
     {
         NeuroStyle.Section("1. The mod", "The one with the textures, often the original.", NeuroStyle.Choice);
@@ -287,6 +292,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
             _others.AddRange(_known.Where(k => ModMatcher.IsUpscaleOf(k, main)).GroupBy(k => (k.Name, k.Models.Count)).Select(g => (Path.GetFileName(g.First().Folder), g.First().Name)));
     }
 
+    /// <summary>Step 2: the mods that go into it.</summary>
     private void DrawOthers()
     {
         NeuroStyle.Section("2. What goes into it", "Upscales for other bodies, or any other mod.", NeuroStyle.Choice);
@@ -319,6 +325,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
         }
     }
 
+    /// <summary>A list of mods to pick from. Gives back the one that was clicked, or null.</summary>
     private (string Folder, string Name)? DrawList(string key, Func<(string Folder, string Name), bool> allowed)
     {
         Im.Item.SetNextWidthFull();
@@ -343,6 +350,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
         return picked;
     }
 
+    /// <summary>Step 3: the options the new mod gets.</summary>
     private void DrawPreview(float height)
     {
         if (_others.Count == 0)
@@ -395,6 +403,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
         }
     }
 
+    /// <summary>The name of the new mod and the button.</summary>
     private void DrawMerge()
     {
         if (_others.Count == 0)
@@ -414,6 +423,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
         CtrlHelper.AddHoverText("Makes a new mod and puts it in Penumbra, with the options you have chosen now.\nYour old mods are not changed.");
     }
 
+    /// <summary>Makes the new mod in the background. TakeResults takes it when it is done.</summary>
     private void Merge(string name)
     {
         try
@@ -443,6 +453,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
         }
     }
 
+    /// <summary>Gives the new mod to Penumbra, and offers to turn the old ones off.</summary>
     private void TakeMerged(Result result)
     {
         if (result.Problem.Length > 0 || _main is not { } main)
@@ -469,6 +480,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
         }
     }
 
+    /// <summary>What happened, and the button to turn the old mods off.</summary>
     private void DrawMessage()
     {
         if (_message.Length == 0)
@@ -495,6 +507,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
         }
     }
 
+    /// <summary>Turns the mods off that are in the new one now.</summary>
     private void TurnOldOff()
     {
         try
@@ -511,6 +524,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
         }
     }
 
+    /// <summary>Mods that look like they belong together, by their names and options.</summary>
     private void DrawPairs()
     {
         NeuroStyle.Section("Or pick a pair", "These look like they belong together. A click only shows what you would get.", NeuroStyle.Choice);

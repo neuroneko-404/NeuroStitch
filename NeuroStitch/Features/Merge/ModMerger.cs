@@ -206,6 +206,7 @@ public static class ModMerger
         private readonly HashSet<string> _added = [];
         private readonly HashSet<string> _extras = [];
 
+        /// <summary>Starts with a copy of everything in the main mod.</summary>
         public Work(Source main)
         {
             _mainFolder = main.Folder;
@@ -265,6 +266,7 @@ public static class ModMerger
         private static JObject? ChosenOf(JObject group)
             => OptionsOf(group).ElementAtOrDefault((int)Math.Min((ulong?)group["DefaultSettings"] ?? 0, 100000));
 
+        /// <summary>Puts one more mod in it. A list of options with the same meaning gets its new sizes, others are added as new lists.</summary>
         public void Add(Source source)
         {
             var label = ModMatcher.Label(source.Name, NameOf(_meta));
@@ -439,6 +441,7 @@ public static class ModMerger
             return Renamed(mod, same.ToDictionary(id => id, _ => Guid.NewGuid().ToString(), StringComparer.OrdinalIgnoreCase));
         }
 
+        /// <summary>Gives another id to everything in the lists of a mod that uses one, so two mods can not clash.</summary>
         private static JObject Renamed(JObject mod, IReadOnlyDictionary<string, string> ids)
         {
             if (ids.Count == 0)
@@ -707,6 +710,7 @@ public static class ModMerger
             return null;
         }
 
+        /// <summary>Gives the new mod its name, its own id and the names of all makers.</summary>
         public Plan Finish(string name, IReadOnlyList<Source> from)
         {
             _meta["FileVersion"] = 4;

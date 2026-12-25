@@ -29,6 +29,7 @@ public sealed class SeeThrough
     // For every dot: 1 when it and all dots around it are shown, 2 when none is, and 0 at an edge.
     private readonly List<byte[]> _around = [];
 
+    /// <summary>For every pixel: how much of what is around it can be seen, to know quickly whether it is near an edge.</summary>
     private static byte[] AroundOf(int width, int height, byte[] shown)
     {
         var around = new byte[shown.Length];
@@ -47,6 +48,7 @@ public sealed class SeeThrough
         return around;
     }
 
+    /// <summary>Also makes smaller and smaller versions of the texture, for models that are far away in the view.</summary>
     private SeeThrough(int width, int height, byte[] shown, byte[] lines)
     {
         _lines.Add(lines);
@@ -80,6 +82,7 @@ public sealed class SeeThrough
         return texels <= pixels ? 0 : Math.Clamp((int)MathF.Round(0.5f * MathF.Log2(texels / MathF.Max(pixels, 0.01f))), 0, Math.Min(3, _sizes.Count - 1));
     }
 
+    /// <summary>Whether a place of the texture can be seen. Places outside of it repeat, as in the game.</summary>
     public bool IsShown(int size, float u, float v)
     {
         var (width, height, shown) = _sizes[size];

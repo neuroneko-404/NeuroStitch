@@ -34,6 +34,7 @@ public sealed class ClothesStore
 
     public List<ClothesPreset> Presets { get; } = new();
 
+    /// <summary>Loads what was open the last time. If the settings were lost, everything found is offered again.</summary>
     public ClothesStore(IDalamudPluginInterface pi, Logger logger, PluginConfiguration configuration)
     {
         _logger = logger;
@@ -102,6 +103,7 @@ public sealed class ClothesStore
         return preset;
     }
 
+    /// <summary>Deletes the file of these clothes. False if that did not work.</summary>
     public bool Remove(ClothesPreset preset)
     {
         // A save that is still waiting would bring the file back.
@@ -150,6 +152,7 @@ public sealed class ClothesStore
         }
     }
 
+    /// <summary>Writes in the background until nothing is waiting. Only one of these runs at a time.</summary>
     private void WriteWaiting()
     {
         while (true)
@@ -188,6 +191,7 @@ public sealed class ClothesStore
     private string FileOf(ClothesPreset preset)
         => Path.Combine(_folder, $"{preset.Id}.json");
 
+    /// <summary>Reads all files. A broken one is skipped, so the others are still there.</summary>
     private void Load()
     {
         try

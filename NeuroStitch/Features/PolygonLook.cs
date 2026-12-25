@@ -41,6 +41,7 @@ public static class PolygonLook
         return known[(step, fine)] = Join(indices, place, Sizes[Math.Min(step, Sizes.Length - 1)], fine);
     }
 
+    /// <summary>Joins corners that are close together, so there are fewer and larger triangles.</summary>
     private static int[] Join(int[] indices, Func<int, Vector3> place, float size, bool fine)
     {
         // Models repeat a corner where the texture is cut.

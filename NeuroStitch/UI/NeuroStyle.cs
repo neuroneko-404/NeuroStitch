@@ -28,6 +28,7 @@ public static class NeuroStyle
     public static Vector4 TextOn(Vector4 color)
         => color == Action ? DarkText : Vector4.Lerp(color, Bright, color == Selected ? 0.25f : 0.60f);
 
+    /// <summary>A button in the style of the plugin. The color says what it is for, see the names above.</summary>
     public static bool Button(string label, string id, Vector4 color, Vector2 size)
     {
         // Dark and quiet. Color only shows what is picked, what the mouse is on, and the main button of a page.

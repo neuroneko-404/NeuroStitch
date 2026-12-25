@@ -26,6 +26,7 @@ public static partial class ModelMeshLoader
         Sculpt.SculptPlace? place = null, Sculpt.SculptField? shape = null)
         => Reshape(original, field, deformers, boneParents, clothes, place, shape, null);
 
+    /// <summary>Makes the changed copy of a model, for every level of detail. Null if the file can not be used or nothing changes.</summary>
     private static byte[]? Reshape(byte[] original, Sculpt.SculptField? field, List<RacialDeformer>? deformers, IReadOnlyDictionary<string, string> boneParents, bool clothes,
         Sculpt.SculptPlace? place = null, Sculpt.SculptField? shape = null, OtherRace? onto = null)
     {
@@ -83,6 +84,7 @@ public static partial class ModelMeshLoader
 
     private sealed record OtherRace(List<RacialDeformer>? Steps);
 
+    /// <summary>Changes one mesh inside the bytes of a model. The size of the file stays the same: values are only written over.</summary>
     private static int ReshapeMesh(MdlFile mdl, int meshIndex, int lod, byte[] bytes, int start, Sculpt.SculptField? field,
         List<RacialDeformer>? deformers, IReadOnlyDictionary<string, string> boneParents, bool clothes, Sculpt.SculptPlace? place,
         Sculpt.SculptField? shape, OtherRace? onto)

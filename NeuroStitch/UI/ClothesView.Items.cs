@@ -7,7 +7,7 @@ using Penumbra.GameData.Files;
 
 namespace NeuroStitch.UI;
 
-/// <summary>The optional part of the NeuroSculpt tab: clothes and hats next to the body, that can be moved, shaped and fitted.</summary>
+/// <summary>The pieces of the open mods: clothes, jewelry, hair, tails and ears on the body, that can be moved, shaped and fitted.</summary>
 public sealed partial class ClothesView
 {
     private const int MaxFound = 60;
@@ -144,6 +144,7 @@ public sealed partial class ClothesView
         }
     }
 
+    /// <summary>Opens or closes a mod in the view, and remembers that for the next start.</summary>
     private void Open(ClothesPreset preset, bool open)
     {
         Settings.OpenClothes.Remove(preset.Id);
@@ -164,6 +165,7 @@ public sealed partial class ClothesView
     /// <summary>The folders of the mods the character wears something of, for the top of the list.</summary>
     private HashSet<string> _listWorn = [];
 
+    /// <summary>Opens or closes the list of mods. It is asked from Penumbra again every time.</summary>
     private void ToggleList()
     {
         _choosing = !_choosing;
@@ -186,6 +188,7 @@ public sealed partial class ClothesView
         }
     }
 
+    /// <summary>The list of mods, those you wear first.</summary>
     private void DrawList()
     {
         Im.Item.SetNextWidthFull();
@@ -222,6 +225,7 @@ public sealed partial class ClothesView
             NeuroStyle.Note("No mod with this name.");
     }
 
+    /// <summary>Opens a mod with the options that are on in Penumbra. One that was open before comes back with its changes.</summary>
     private void AddItem(string folder, string name)
     {
         // Also looks whether the body in the view is still the one you have now.
@@ -318,6 +322,7 @@ public sealed partial class ClothesView
         }
     }
 
+    /// <summary>The options that are on in Penumbra, or null if it does not answer.</summary>
     private Dictionary<string, List<string>>? PenumbraOptions(SculptItem item)
     {
         try
@@ -356,6 +361,7 @@ public sealed partial class ClothesView
         }
     }
 
+    /// <summary>Shows everything again that was hidden, of the body and of the clothes.</summary>
     private void ShowAllParts()
     {
         _shown = SculptGroup.All;
@@ -651,6 +657,7 @@ public sealed partial class ClothesView
     private static bool IsHiddenHere(SculptPiece piece, PartSwitch toggle)
         => piece.Part.PartNames.Where(p => toggle.Parts.Contains(p.Id)).ToList() is { Count: > 0 } parts && parts.All(p => piece.IsOff(p.Id));
 
+    /// <summary>Makes toggles in the mod for the parts that are hidden now. Hiding is also possible in a save, so it looks first which of the two is there.</summary>
     private void SaveToggles(ClothesPreset preset, SculptItem item, List<SculptPiece> pieces)
     {
         // Only when these clothes were saved in the mod from here: their hidden parts are cut out, and a toggle has to be able to show them.
@@ -735,6 +742,7 @@ public sealed partial class ClothesView
     /// <summary>The fits saved in the mod, to turn on, off or delete.</summary>
     private readonly Dictionary<string, (long Until, SculptLive.ModSettings? Settings)> _penumbraSettings = new();
 
+    /// <summary>The settings of a mod in Penumbra. Remembered for a moment, as this is asked every frame.</summary>
     private SculptLive.ModSettings? PenumbraSettings(SculptItem item)
     {
         var now = Environment.TickCount64;
@@ -885,6 +893,7 @@ public sealed partial class ClothesView
         _modFits.Remove(item.Mod);
     }
 
+    /// <summary>The list of what was saved in this mod, to wear, rename or delete it.</summary>
     private void DrawInMod(ClothesPreset preset, SculptItem item, List<SculptPiece> pieces, bool ready)
     {
         var fits = FitsOf(item);
@@ -941,6 +950,7 @@ public sealed partial class ClothesView
         FindModsWithFits();
     }
 
+    /// <summary>Does something with the saves in a mod, tells what came of it, and reads them again.</summary>
     private void ChangeMod(SculptItem item, Func<string> change)
     {
         try
@@ -1273,6 +1283,7 @@ public sealed partial class ClothesView
         }
     }
 
+    /// <summary>The options of the mod, only for this view. Those in Penumbra do not change.</summary>
     private void DrawOptions(ClothesPreset preset, SculptItem item, ModModels mod)
     {
         if (NeuroStyle.Button("Same as in the game", "sync", NeuroStyle.Choice, WideButton(1)))
@@ -1427,6 +1438,7 @@ public sealed partial class ClothesView
         });
     }
 
+    /// <summary>Takes the pieces that were loaded in the background.</summary>
     private void TakeItems(LoadedItems loaded)
     {
         // The same piece stays picked when only an option changed.
@@ -1519,6 +1531,7 @@ public sealed partial class ClothesView
         _itemsVersion++;
     }
 
+    /// <summary>The mouse was let go after moving a piece: from now on it can be undone and is saved.</summary>
     private void FinishMove()
     {
         if (!_moving)
@@ -1539,6 +1552,7 @@ public sealed partial class ClothesView
         _undoneMoves.Clear();
     }
 
+    /// <summary>One step of undo or redo for a moved piece. The place it has now goes on the other list.</summary>
     private void StepMove(List<(SculptItem Item, string Key, SculptPlace? Place)> from, List<(SculptItem Item, string Key, SculptPlace? Place)> to)
     {
         if (from.Count == 0)

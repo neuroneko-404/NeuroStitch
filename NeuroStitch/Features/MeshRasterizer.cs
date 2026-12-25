@@ -144,6 +144,7 @@ public sealed class MeshRasterizer
     // For every triangle of every mesh the first and last strip it can be in, so not every worker has to look at all of them.
     private readonly List<(byte First, byte Last)[]> _rows = new();
 
+    /// <summary>Sorts the triangles by the strip of the picture they are in, so every strip can be drawn at the same time as the others.</summary>
     private void FindRows(IReadOnlyList<(Vector3[] Corners, int[] Indices)> meshes, int strips)
     {
         const int block = 8192;
@@ -215,6 +216,7 @@ public sealed class MeshRasterizer
             last = -1f;
     }
 
+    /// <summary>Draws one triangle, only in the rows from top to bottom. A pixel only changes when this is closer than what is there.</summary>
     private void DrawTriangle(Vector3 a, Vector3 b, Vector3 c, int top, int bottom, bool colored = false, Vector3 colorA = default, Vector3 colorB = default, Vector3 colorC = default, bool eye = false, SeeThrough? thin = null, float dark = 1f, Vector3 light = default, Vector3 tint = default, Vector3 toneA = default, Vector3 toneB = default, Vector3 toneC = default, bool lines = false)
     {
         (a, b, c) = (a * _fine, b * _fine, c * _fine);

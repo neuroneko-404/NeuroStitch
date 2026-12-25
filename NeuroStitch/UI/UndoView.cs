@@ -17,6 +17,7 @@ public sealed class UndoView(SculptLive live, ClothesView clothes, Logger logger
         Load();
     }
 
+    /// <summary>Reads the list of saves.</summary>
     private void Load()
     {
         try
@@ -31,6 +32,7 @@ public sealed class UndoView(SculptLive live, ClothesView clothes, Logger logger
         }
     }
 
+    /// <summary>The list with an undo button for each save.</summary>
     public void Draw()
     {
         NeuroStyle.Section("Undo saves", "What Neuro Stitch saved in your mods, the newest first.", NeuroStyle.Choice);

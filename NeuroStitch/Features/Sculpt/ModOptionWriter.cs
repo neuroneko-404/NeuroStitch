@@ -62,6 +62,7 @@ public static class ModOptionWriter
         }
     }
 
+    /// <summary>Writes the models into the mod and adds the option, or replaces one with the same name. First the files, then the list, so a list never points to files that are not there.</summary>
     private static void AddModels(string mod, string option, IReadOnlyDictionary<string, byte[]> models, string backups)
     {
         var (meta, together, groupFiles, groups) = Open(mod);
@@ -162,6 +163,7 @@ public static class ModOptionWriter
         return removed;
     }
 
+    /// <summary>Takes an option out of the mod, and deletes its models if nothing else uses them. False if it was not there.</summary>
     private static bool RemoveModels(string mod, string option, string backups)
     {
         var (meta, together, _, groups) = Open(mod);
@@ -449,6 +451,7 @@ public static class ModOptionWriter
     private static string OnDisk(string mod, string relative)
         => Path.Combine(mod, relative.Replace('\\', '/'));
 
+    /// <summary>The list of which model was made from which, for the copies of originals. Empty if it can not be read.</summary>
     private static Dictionary<string, (string From, string Key)> Notes(string mod)
     {
         try
@@ -528,6 +531,7 @@ public static class ModOptionWriter
     public static string? RenameSwitch(string mod, string attribute, string name, string backups)
         => name.Trim() is { Length: > 0 } wanted ? Rename(mod, SwitchGroup, o => AttributeOf(o) == attribute, wanted, backups) : "Type a name first.";
 
+    /// <summary>Gives an option another name. Returns what went wrong, or null.</summary>
     private static string? Rename(string mod, string groupName, Func<JObject, bool> which, string name, string backups)
     {
         var (meta, together, _, groups) = Open(mod);
@@ -573,6 +577,7 @@ public static class ModOptionWriter
         return true;
     }
 
+    /// <summary>Reads the lists of a mod, of the new kind (all in meta.json) or the old kind (a file for each group).</summary>
     private static (JObject Meta, bool Together, string[] GroupFiles, List<(string File, JObject Group)> Groups) Open(string mod)
     {
         var metaFile = Path.Combine(mod, "meta.json");
@@ -612,6 +617,7 @@ public static class ModOptionWriter
         }
     }
 
+    /// <summary>Copies a list before it is changed. Of all copies of one save the first is kept, as that is how it really was.</summary>
     private static void Backup(string mod, string file, string backups)
     {
         if (File.Exists(file))

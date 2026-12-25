@@ -106,6 +106,7 @@ public static class ModHistory
     private static List<Entry> Entries(string home)
         => Directory.EnumerateDirectories(home).Where(d => Path.GetFileName(d) != Models).Select(ReadEntry).OfType<Entry>().OrderByDescending(e => e.Time).ToList();
 
+    /// <summary>Reads one save of the list. Null if its folder is not complete.</summary>
     private static Entry? ReadEntry(string place)
     {
         try

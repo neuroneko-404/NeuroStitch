@@ -47,6 +47,7 @@ public sealed class EmoteView(MergeLive live, SculptLive game, MotionView motion
     private static Vector2 Wide
         => new(MathF.Max(Im.ContentRegion.Available.X, 1f), NeuroStyle.TallButton);
 
+    /// <summary>First takes what is done in the background. Then the list of mods, or the mod that is picked.</summary>
     public void Draw()
     {
         TakeAnimations();
@@ -85,6 +86,7 @@ public sealed class EmoteView(MergeLive live, SculptLive game, MotionView motion
         DrawMessage();
     }
 
+    /// <summary>The mods with animations, and how to sort and filter them.</summary>
     private void DrawList()
     {
         NeuroStyle.Section("Click a mod", "Behind it you see what it plays on.", NeuroStyle.Choice);
@@ -104,6 +106,7 @@ public sealed class EmoteView(MergeLive live, SculptLive game, MotionView motion
             DrawFound();
     }
 
+    /// <summary>The picked mod: its animations on the left, where they go next to it, and the 3D view.</summary>
     private void DrawMod((string Folder, string Name) mod)
     {
         if (NeuroStyle.Back("emoteback"))
@@ -172,6 +175,7 @@ public sealed class EmoteView(MergeLive live, SculptLive game, MotionView motion
             NeuroStyle.Note($"> {Names(Targets(animation))}");
     }
 
+    /// <summary>The idles, dances and emotes an animation can be put on, a tab for each kind.</summary>
     private void DrawTo(EmoteMover.Animation animation)
     {
         var onto = _onto[animation.Number];
@@ -252,6 +256,7 @@ public sealed class EmoteView(MergeLive live, SculptLive game, MotionView motion
         }
     }
 
+    /// <summary>The rows of the list, or a note why there are none.</summary>
     private void DrawFound()
     {
         var shown = Shown();
@@ -408,6 +413,7 @@ public sealed class EmoteView(MergeLive live, SculptLive game, MotionView motion
         }
     }
 
+    /// <summary>Takes the list of mods with animations when it is done.</summary>
     private void TakeFound()
     {
         if (_finding is not { IsCompleted: true } finding)
@@ -422,6 +428,7 @@ public sealed class EmoteView(MergeLive live, SculptLive game, MotionView motion
         _everything = _list.Select(m => known.TryGetValue(m.Folder, out var found) ? found : new EmoteMover.Found(m.Folder, m.Name, false, [], [])).ToList();
     }
 
+    /// <summary>Picks a mod, and reads its animations in the background.</summary>
     private void SetMod((string Folder, string Name) mod)
     {
         (_mod, _animations, _name, _message, _canTurnOff) = (mod, [], string.Empty, string.Empty, false);
@@ -438,6 +445,7 @@ public sealed class EmoteView(MergeLive live, SculptLive game, MotionView motion
         }
     }
 
+    /// <summary>Takes the animations when they are read. Each starts on the emote it is on now.</summary>
     private void TakeAnimations()
     {
         if (_reading is not { IsCompleted: true } reading)
@@ -470,6 +478,7 @@ public sealed class EmoteView(MergeLive live, SculptLive game, MotionView motion
     private string AutoName
         => $"{_mod?.Name} (moved)";
 
+    /// <summary>What will change, the name, and the button.</summary>
     private void DrawMake()
     {
         var changed = Changed.ToList();
@@ -492,6 +501,7 @@ public sealed class EmoteView(MergeLive live, SculptLive game, MotionView motion
         CtrlHelper.AddHoverText($"Makes a new mod and puts it in Penumbra. Your old mod is not changed.\nIt takes about {Math.Max(1, size):0} MB more than the old one.");
     }
 
+    /// <summary>Makes the new mod in the background. TakeResult gives it to Penumbra when it is done.</summary>
     private void Make(string name)
     {
         if (_mod is not { } mod)
@@ -527,6 +537,7 @@ public sealed class EmoteView(MergeLive live, SculptLive game, MotionView motion
         }
     }
 
+    /// <summary>Takes the new mod when it is done, and gives it to Penumbra. On the main thread, as Penumbra needs that.</summary>
     private void TakeResult()
     {
         if (_making is not { IsCompleted: true } making)
@@ -556,6 +567,7 @@ public sealed class EmoteView(MergeLive live, SculptLive game, MotionView motion
         }
     }
 
+    /// <summary>What happened, and the button to turn the old mod off.</summary>
     private void DrawMessage()
     {
         if (_message.Length == 0)

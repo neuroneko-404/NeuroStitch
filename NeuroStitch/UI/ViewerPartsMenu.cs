@@ -149,6 +149,7 @@ public sealed class ViewerPartsMenu
             + parts.Where(p => !_groupsOff.Contains(p.Group)).DistinctBy(p => (p.Group, p.Label))
                 .Sum(p => _off.Contains(new Spot(p.Group, p.Label)) ? 1 : PiecesOf(p).Count(n => _off.Contains(new Spot(p.Group, p.Label, n))));
 
+    /// <summary>Draws the list. Afterwards the part under the mouse is known, so the view can light it up.</summary>
     public void Draw(PluginConfiguration configuration, IReadOnlyList<ViewerModelPart> parts, float width)
     {
         _lit = null;
@@ -252,6 +253,7 @@ public sealed class ViewerPartsMenu
         CtrlHelper.AddHoverText(help);
     }
 
+    /// <summary>The ticks of one group, such as everything of the face, with the parts inside a model below it.</summary>
     private void DrawModels(List<ViewerModelPart> models, bool withPieces)
     {
         if (models.Count < 2 && !withPieces)
@@ -282,6 +284,7 @@ public sealed class ViewerPartsMenu
             DrawSpot(piece, Numbered(used, PieceName(piece.Piece!)), piece.Piece!);
     }
 
+    /// <summary>One tick, for a whole model or a part of it.</summary>
     private void DrawSpot(Spot spot, string name, string file)
     {
         var shown = !_off.Contains(spot);
@@ -335,6 +338,7 @@ public sealed class ViewerPartsMenu
             return piece.Part.PartNames.Select(p => p.Name).Distinct().ToDictionary(n => n, n => Numbered(used, Readable(n, piece.Slot)));
         }).GetValueOrDefault(name, name);
 
+    /// <summary>Makes a name that people understand of a name in a model.</summary>
     private static string Readable(string name, string slot)
     {
         // Ears and tails have codes of their own.

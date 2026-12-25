@@ -159,6 +159,7 @@ public sealed class SculptPiece
     /// <summary>The shape as it was loaded, and how it would be saved now. Worked out while loading, as it takes a while.</summary>
     public (string From, string To)? Repacked { get; set; }
 
+    /// <summary>Works out where every point is now, from the shape and the place. Does nothing if neither changed.</summary>
     public void Update()
     {
         var place = Place;
@@ -194,6 +195,7 @@ public sealed class SculptPiece
     public int[] Shown
         => _shown ??= FindShown();
 
+    /// <summary>The triangles that can be seen, without the parts that are hidden or that the options of the mod turn off.</summary>
     private int[] FindShown()
     {
         var indices = (int[])Part.Indices.Clone();
@@ -333,6 +335,7 @@ public sealed class SculptPiece
     // Things closer together than this belong together, such as the loose hairs of one ear.
     private const float ObjectGap = 0.005f;
 
+    /// <summary>Splits a piece in loose objects, such as each ear: triangles that share a point belong together.</summary>
     private (string[] Names, int[] Of) FindObjects(string name)
     {
         _ = Shown;

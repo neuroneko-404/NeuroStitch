@@ -232,6 +232,13 @@ public static partial class StitchWriter
     public static bool Put(string gamePath, byte[] bytes, Dictionary<string, byte[]> into, Dictionary<string, string> owner, string name, List<string> problems)
     {
         gamePath = gamePath.Replace('\\', '/').ToLowerInvariant();
+        // The path becomes a file in the new mod, and comes from a mod someone else made: it may never point out of that folder.
+        if (!ModModels.StaysInside(gamePath))
+        {
+            problems.Add($"{name}: {Path.GetFileName(gamePath)} has a path that is not allowed, so it is left out");
+            return false;
+        }
+
         if (into.TryGetValue(gamePath, out var there))
         {
             if (there.AsSpan().SequenceEqual(bytes))

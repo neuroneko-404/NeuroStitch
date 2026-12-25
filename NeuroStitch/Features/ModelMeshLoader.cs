@@ -92,6 +92,7 @@ public sealed class ViewerModelPart
     public void PrepareShades()
         => _smooth ??= FindSmooth();
 
+    /// <summary>Finds corners that lie in the same place and face about the same way, so the light runs on over the cuts in the texture.</summary>
     private int[] FindSmooth()
     {
         var normals = new Vector3[Positions.Length];
@@ -557,6 +558,7 @@ public static partial class ModelMeshLoader
         return dots;
     }
 
+    /// <summary>Puts the dot of a collarbone on the skin it moves, as the bone itself lies deep in the body.</summary>
     private static void AddCollarboneDot(List<ViewerModelPart> body, string bone, Dictionary<string, SkinPoint> dots)
     {
         var skin = new List<SkinPatch>();
@@ -578,6 +580,7 @@ public static partial class ModelMeshLoader
         dots[bone] = skin.Where(s => FromMiddle(s.Position) <= around).MaxBy(s => s.Position.Z).Point;
     }
 
+    /// <summary>Puts the dots of the two bones of a breast on the skin, apart from each other.</summary>
     private static void AddBreastDots(List<ViewerModelPart> body, string own, string extra, Dictionary<string, SkinPoint> dots)
     {
         // Every body mod divides this skin differently between the two bones, so look at what they move together.
@@ -631,6 +634,7 @@ public static partial class ModelMeshLoader
     /// <summary>One vertex with its share of the surface around it. Piece tells separate parts of a model apart.</summary>
     private readonly record struct SkinPatch(SkinPoint Point, Vector3 Position, float Weight, float Area, Vector3 Normal, int Piece);
 
+    /// <summary>The piece of skin that sticks out the furthest in a direction, close to the line from a place.</summary>
     private static SkinPatch Outermost(List<SkinPatch> skin, Vector3 from, Vector3 direction, float margin)
     {
         float FromLine(Vector3 position)
@@ -645,6 +649,7 @@ public static partial class ModelMeshLoader
         return facing.Where(s => FromLine(s.Position) <= around).MaxBy(s => Vector3.Dot(s.Position, direction));
     }
 
+    /// <summary>Collects the skin that some bones pull on, with how hard they do.</summary>
     private static void AddSkinPatches(ViewerModelPart part, string[] bones, List<SkinPatch> patches)
     {
         if (!part.BoneNames.Any(bones.Contains))
@@ -700,6 +705,7 @@ public static partial class ModelMeshLoader
         }
     }
 
+    /// <summary>Whether a bone hangs on another one, directly or with others in between.</summary>
     private static bool IsBelow(string bone, string ancestor, IReadOnlyDictionary<string, string> boneParents)
     {
         for (var depth = 0; depth < 64 && boneParents.TryGetValue(bone, out var parent); depth++)
@@ -763,6 +769,7 @@ public static partial class ModelMeshLoader
         return steps;
     }
 
+    /// <summary>Changes a loaded model from one race to another, with the steps the game itself uses for that.</summary>
     public static void Refit(ViewerModelPart part, List<RacialDeformer> steps, IReadOnlyDictionary<string, string> boneParents)
     {
         foreach (var step in steps)
@@ -820,6 +827,7 @@ public static partial class ModelMeshLoader
     public static string FileKey(string path)
         => path.Replace('\\', '/').TrimStart('/').ToLowerInvariant();
 
+    /// <summary>Which parts of a model the game shows now, one bit for each. Null if that is not known.</summary>
     public static uint? ShownNow(string resolved)
     {
         var shown = Shown;
@@ -1081,6 +1089,7 @@ public static partial class ModelMeshLoader
             => Size > 0 && Stride >= Offset + Size && Base >= 0 && Base + (long)Stride * vertexCount <= data.Length;
     }
 
+    /// <summary>Where in the file one kind of data of a mesh is, such as places or weights. Null if the mesh does not have it.</summary>
     private static Element? FindElement(MdlFile mdl, int meshIndex, MdlFile.VertexUsage usage, int lod = 0)
     {
         var mesh = mdl.Meshes[meshIndex];
@@ -1096,6 +1105,7 @@ public static partial class ModelMeshLoader
         return null;
     }
 
+    /// <summary>What a model is, by its path in the game: gear, face, hair, body and so on.</summary>
     private static string GroupOf(string gamePath)
     {
         var lower = gamePath.ToLowerInvariant();

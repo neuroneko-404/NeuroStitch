@@ -7,6 +7,7 @@ using System.Numerics;
 
 namespace NeuroStitch.Features.Sculpt;
 
+/// <summary>Which part of the character a spot belongs to. The numbers are saved, so never change what one of them means.</summary>
 [Flags]
 public enum SculptGroup : byte
 {
@@ -129,6 +130,7 @@ public sealed class SculptField
 
     private const int SaveVersion = 1;
 
+    /// <summary>Makes a text of a sculpt, to save it. A change in what is written needs a new SaveVersion.</summary>
     public static string Pack(IReadOnlyCollection<SculptPoint> points)
     {
         using var packed = new MemoryStream();
@@ -150,6 +152,7 @@ public sealed class SculptField
         return Convert.ToBase64String(packed.ToArray());
     }
 
+    /// <summary>Reads what Pack made. Throws if a newer version of the plugin saved it.</summary>
     public static List<SculptPoint> Unpack(string text)
     {
         var points = new List<SculptPoint>();
@@ -205,6 +208,7 @@ public sealed class PointTree
     private static float Along(Vector3 v, int axis)
         => axis == 0 ? v.X : axis == 1 ? v.Y : v.Z;
 
+    /// <summary>Builds the tree: sorts a range along one axis, puts the middle one in the middle, and does the same with both halves.</summary>
     private void Split(int start, int end, int axis, float[] keys)
     {
         if (end - start < 2)
@@ -226,6 +230,7 @@ public sealed class PointTree
         return count;
     }
 
+    /// <summary>Looks through the half of the tree the place is in, and through the other one only if something there can be closer.</summary>
     private void Search(int start, int end, int axis, Vector3 place, float limit, Span<int> near, Span<float> squares, ref int count)
     {
         while (start < end)

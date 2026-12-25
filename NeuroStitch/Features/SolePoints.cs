@@ -15,6 +15,7 @@ public sealed class SolePoints
         where x != 0 || y != 0 || z != 0
         select Vector3.Normalize(new Vector3(x, y, z))).Distinct().ToArray();
 
+    /// <summary>Finds the points under the feet or shoes, with the bones they follow.</summary>
     public SolePoints(IEnumerable<ViewerModelPart> parts)
         : this(parts.Select(p => (p, p.Indices, p.Positions)))
     { }

@@ -109,6 +109,7 @@ public sealed class StillPose
         return _spots[mesh] = (model, vertex);
     }
 
+    /// <summary>How each bone of a model moves in this pose. Remembered for each model.</summary>
     private (Matrix4x4[] Palette, bool[] Has, Matrix4x4 Fallback) PaletteOf(ViewerModelPart part)
     {
         if (_palettes.TryGetValue(part, out var known))

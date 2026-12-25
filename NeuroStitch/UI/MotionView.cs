@@ -60,6 +60,7 @@ public sealed class MotionView(SculptLive live, ITextureProvider textures, Logge
         return true;
     }
 
+    /// <summary>The view with its buttons. Loads the body and the animation when they are not the right ones yet.</summary>
     public void Draw(EmoteMover.Animation animation, string mod, Func<string, string> nameOf)
     {
         var scale = ImGuiHelpers.GlobalScale;
@@ -104,6 +105,7 @@ public sealed class MotionView(SculptLive live, ITextureProvider textures, Logge
         NeuroStyle.Note(_problem.Length > 0 ? _problem : _motion == null ? "Loading..." : "Drag turns, right-drag moves, scroll zooms.");
     }
 
+    /// <summary>Turns the view with the mouse.</summary>
     private void Turn(bool hovered, bool held)
     {
         var mouse = Im.Mouse.Position;
@@ -126,6 +128,7 @@ public sealed class MotionView(SculptLive live, ITextureProvider textures, Logge
 
     private (Vector3 Low, Vector3 High) _room;
 
+    /// <summary>Goes on in the animation by the time that passed, and shows the body at that moment.</summary>
     private void DrawPicture(PapMotion motion, Vector2 min, Vector2 size)
     {
         var now = Environment.TickCount64;
@@ -203,6 +206,7 @@ public sealed class MotionView(SculptLive live, ITextureProvider textures, Logge
         }
     }
 
+    /// <summary>The weapons the character has, and how they are held.</summary>
     private List<(HeldWeapon, ViewerModelPart)> LoadWeapons(IEnumerable<(string Resolved, string GamePath)> files, byte[]? table)
     {
         var found = new List<(HeldWeapon, ViewerModelPart)>();
@@ -228,6 +232,7 @@ public sealed class MotionView(SculptLive live, ITextureProvider textures, Logge
         return found;
     }
 
+    /// <summary>Reads the animation from the mod and lets the game unpack it.</summary>
     private void LoadMotion(EmoteMover.Animation animation, Func<string, string> nameOf)
     {
         (_motion, _problem, _time, _last) = (null, string.Empty, 0, 0);

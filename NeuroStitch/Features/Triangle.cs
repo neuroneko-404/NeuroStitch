@@ -1,5 +1,6 @@
 namespace NeuroStitch.Features;
 
+/// <summary>Sums with triangles, used to find the skin that is closest to a spot of the clothes.</summary>
 public static class Triangle
 {
     /// <summary>How much of each corner the spot of a triangle closest to a place has.</summary>

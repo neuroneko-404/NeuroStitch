@@ -8,6 +8,7 @@ using FFXIVClientStructs.Havok.Common.Base.Math.QsTransform;
 
 namespace NeuroStitch.Features;
 
+/// <summary>One bone of the character in the game: which one it hangs on, where it is now, and how it pulls the skin along.</summary>
 /// <param name="Rest">Where the bone sits in the neutral pose the models were made in.</param>
 /// <param name="Skin">Moves a vertex from the rest pose to where this bone is now.</param>
 /// <param name="HasSkin">False when the bone has no usable rest pose or live pose.</param>
@@ -15,6 +16,7 @@ public readonly record struct BoneNode(string Name, int Parent, Vector3 Position
 
 public static unsafe class BoneSkeletonReader
 {
+    /// <summary>Copies the bones of a character out of the memory of the game. Only on the main thread. False if the character is not loaded (yet).</summary>
     public static bool Read(nint address, List<BoneNode> nodes)
     {
         nodes.Clear();

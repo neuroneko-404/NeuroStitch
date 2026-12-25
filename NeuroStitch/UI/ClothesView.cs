@@ -10,7 +10,10 @@ using NeuroStitch.Features.Sculpt;
 
 namespace NeuroStitch.UI;
 
-/// <summary>Shape the skin of the character with brushes. Presets and brushes on the left, the model on the right.</summary>
+/// <summary>
+/// The pages Edit clothes and Stitch: the body with clothes in 3D, and what can be done with them. The class is cut in files:
+/// this one has the brushes and loads the models, .Panel the left side, .Items the pieces, .Picture the 3D view, .Stitch the new mod.
+/// </summary>
 public sealed partial class ClothesView : IDisposable
 {
     // The same groups, names and pictures as in the Neuro Bone Editor.
@@ -167,12 +170,6 @@ public sealed partial class ClothesView : IDisposable
                 LoadItems(true);
         }
 
-        if (!Settings.WarningAccepted)
-        {
-            DrawWarning();
-            return;
-        }
-
         if (_startBlank && !_moving && !_painting && !IsBusy)
             PutAside();
 
@@ -233,37 +230,10 @@ public sealed partial class ClothesView : IDisposable
             DrawView();
     }
 
-    private bool _madeBackup;
-
-    /// <summary>Shown instead of the tab until the user says there is a backup.</summary>
-    private void DrawWarning()
-    {
-        using (Im.Color.Push(ImGuiColor.Text, new Vector4(1f, 0.62f, 0.62f, 1f)))
-            Im.TextWrapped("EXPERIMENTAL: be extremely careful and make a backup first!"u8);
-        Im.Line.Spacing();
-        Im.TextWrapped("Changing clothes is new and not tested much in the game. It can look wrong, and it could crash your game."u8);
-        Im.TextWrapped("It only reads your mods and uses its own copies, unless you save in a mod: that adds options to it. Still, do not rely on that and make a backup."u8);
-        Im.Line.Spacing();
-        Im.TextWrapped("Close the game and copy these to a safe place:"u8);
-        Im.TextWrapped("1. Your Penumbra mod folder. You can find where it is in the Penumbra settings, under Root Directory."u8);
-        Im.TextWrapped("2. The pluginConfigs folder inside your XIVLauncher folder. On Windows that is %appdata%\\XIVLauncher."u8);
-        Im.Line.Spacing();
-        Im.TextWrapped($"If something looks wrong while you try it on: press Take it off again. Saved it in a mod? Then pick {ModOptionWriter.Off} under \"{ModOptionWriter.GroupName}\" of that mod in Penumbra.");
-        Im.Line.Spacing();
-        CtrlHelper.Checkbox("I made a backup, and I know this is experimental", ref _madeBackup);
-        using (Im.Disabled(!_madeBackup))
-        {
-            if (NeuroStyle.Button("Open Neuro Stitch", "acceptWarning", NeuroStyle.Action, new Vector2(220f * ImGuiHelpers.GlobalScale, NeuroStyle.TallButton)))
-            {
-                Settings.WarningAccepted = true;
-                _configuration.Save();
-            }
-        }
-    }
-
     private static Vector2 WideButton(int perRow)
         => new((Im.ContentRegion.Available.X - Im.Style.ItemSpacing.X * (perRow - 1)) / perRow, 0);
 
+    /// <summary>The brushes, and the sliders of the one that is picked.</summary>
     private void DrawBrush()
     {
         // A piece or part as a whole can only be moved, turned and sized.
@@ -327,6 +297,7 @@ public sealed partial class ClothesView : IDisposable
         DrawReset();
     }
 
+    /// <summary>The two buttons next to Protect: the other way round, and nothing protected.</summary>
     private void DrawProtectButtons(Vector2 tile)
     {
         using var busy = Im.Disabled(_loading || _painting || Target == null);
@@ -369,6 +340,7 @@ public sealed partial class ClothesView : IDisposable
         }
     }
 
+    /// <summary>Takes away all brush strokes of the picked piece.</summary>
     private void DrawReset()
     {
         var target = Target;
@@ -587,6 +559,7 @@ public sealed partial class ClothesView : IDisposable
             (_drawFailed, _message) = (false, string.Empty);
     }
 
+    /// <summary>The right side: the buttons above the view, and the view itself.</summary>
     private void DrawView()
     {
         var scale = ImGuiHelpers.GlobalScale;
@@ -666,6 +639,7 @@ public sealed partial class ClothesView : IDisposable
         _textBelow = Im.Cursor.ScreenPosition.Y - max.Y;
     }
 
+    /// <summary>The view with everything the mouse does in it: brushing, picking, turning, moving and zooming. It shows the last picture that is done, and asks for the next one.</summary>
     private void DrawScene(SculptMesh mesh, Vector2 min, Vector2 max, Vector2 mouse, Vector2 delta, bool hovered, bool pressed)
     {
         TakePicture();
@@ -870,6 +844,7 @@ public sealed partial class ClothesView : IDisposable
         dl.Text(at + new Vector2(least + bar.X + 8f * scale, 0f), text, $"moves most");
     }
 
+    /// <summary>The mouse went down on the body or clothes: everything until it goes up is one step for undo.</summary>
     private void StartStroke(SculptMesh mesh, Vector3 hit, SculptGroup groups)
     {
         _painting = true;
@@ -889,6 +864,7 @@ public sealed partial class ClothesView : IDisposable
         _grown = Vector3.One;
     }
 
+    /// <summary>Moves, turns or sizes with the gizmo. The total since the start of the drag is what counts, so nothing adds up wrongly.</summary>
     private void DragGizmo(SculptMesh mesh, Vector2 delta)
     {
         var to = _gizmo.Drag(new BonePose(_grabMove, Quaternion.Identity, _grown), delta, _scale);
@@ -930,6 +906,7 @@ public sealed partial class ClothesView : IDisposable
     private VitruvianFrame? FrameNow(SculptMesh mesh)
         => _viewPose == ViewerPose.Vitruvian && Settings.ShowPerfectFrame ? Guide.Frame(mesh, StillNow(), _poseNodes, NoBoneEdits) : null;
 
+    /// <summary>The poses the view can show the body in.</summary>
     private void DrawStillPoseMenu()
     {
         using var menu = Im.Popup.Begin("##stillpose"u8);
@@ -1007,6 +984,7 @@ public sealed partial class ClothesView : IDisposable
         };
     }
 
+    /// <summary>One step of a stroke with the picked brush.</summary>
     private void Paint(SculptMesh mesh, Vector3? hit, Vector2 delta, in Matrix4x4 back, Vector3 toViewer, SculptGroup groups)
     {
         var limit = Settings.Limit * 0.001f;
@@ -1070,6 +1048,7 @@ public sealed partial class ClothesView : IDisposable
         return new Vector3(-sinY * cosP, sinP, cosY * cosP);
     }
 
+    /// <summary>Puts the view so that what was just opened fits in it, or else the whole body.</summary>
     private void Frame(SculptMesh mesh, Vector2 size)
     {
         _frame = false;

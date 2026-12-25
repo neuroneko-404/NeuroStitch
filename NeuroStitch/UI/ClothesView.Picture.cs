@@ -193,6 +193,7 @@ public sealed partial class ClothesView
             0f, 0f, 0f, 1f);
     }
 
+    /// <summary>Waits until the picture that is being drawn is done, before its memory is given back.</summary>
     private void DisposePictures()
     {
         try
@@ -212,6 +213,7 @@ public sealed partial class ClothesView
     /// <summary>Starts a new picture when something in it changed, unless one is still being drawn. The next frame asks again.</summary>
     private bool _askedFine;
 
+    /// <summary>Asks for a new picture if anything in the view changed. While brushing it is a bit coarser, so it keeps up.</summary>
     private void AskPicture(SculptMesh mesh, int width, int height, Vector2 size, Vector3? brush, Vector3 toViewer)
     {
         var detail = _painting ? StrokeDetail : 1f;
@@ -266,6 +268,7 @@ public sealed partial class ClothesView
         _drawing = Task.Run(() => Draw(scene, canvas, fine));
     }
 
+    /// <summary>Copies everything the picture needs. The drawing is in the background, while the brushes go on with the real one.</summary>
     private Scene MakeScene(SculptMesh mesh, SculptMesh target, int width, int height, float detail, Matrix4x4 view, Vector3? brush, Vector3 toViewer, StillPose? still)
     {
         // Copies of clothes that are gone are not needed any more.
@@ -430,6 +433,7 @@ public sealed partial class ClothesView
     // What the Protect brush keeps as it is.
     private static readonly Vector3 SafeColor = new(0.20f, 0.42f, 0.36f);
 
+    /// <summary>Draws the clothes. Runs in the background and only uses the scene.</summary>
     private void DrawPieces(Scene scene, int start)
     {
         var (view, toViewer, look) = (scene.View, scene.ToViewer, scene.Look);

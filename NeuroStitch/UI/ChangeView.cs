@@ -12,7 +12,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
 {
     private const int MaxFound = 200;
 
-    private sealed record Result(string Folder, string Name, string Problem, List<string> Notes);
+    private sealed record Result(string Folder, string Name, string Problem, List<string> Notes, long Bytes = 0);
 
     private List<(string Folder, string Name)> _list = [];
     private long _drawn = long.MinValue / 2;
@@ -25,6 +25,9 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
     private string _itemSearch = string.Empty;
     private string _name = string.Empty;
     private Task<Result>? _making;
+
+    // How big the mod is. Looked up in the background when a mod is picked, null until then.
+    private Task<ModMover.Weight>? _weight;
     private string _message = string.Empty;
     private bool _wrong;
     private bool _canTurnOff;
@@ -32,6 +35,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
     private static Vector2 Wide
         => new(MathF.Max(Im.ContentRegion.Available.X, 1f), NeuroStyle.TallButton);
 
+    /// <summary>First the list of mods, and once one is picked the three steps.</summary>
     public void Draw()
     {
         TakeResult();
@@ -76,6 +80,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
         NeuroStyle.Section(mod.Name, string.Empty, NeuroStyle.Selected);
     }
 
+    /// <summary>The mods to pick from, with a search.</summary>
     private void DrawList()
     {
         NeuroStyle.Section("Click a mod", string.Empty, NeuroStyle.Choice);
@@ -99,6 +104,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
             NeuroStyle.Note("Type to find more.");
     }
 
+    /// <summary>Asks Penumbra which mods there are.</summary>
     private void ListMods()
     {
         try
@@ -113,6 +119,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
         }
     }
 
+    /// <summary>Picks a mod: reads its pieces, and in the background how big it is.</summary>
     private void SetMod((string Folder, string Name) mod)
     {
         (_mod, _pieces, _open, _name, _message, _canTurnOff) = (mod, [], string.Empty, string.Empty, string.Empty, false);
@@ -121,6 +128,8 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
         try
         {
             _pieces = ModMover.PiecesOf(Path.Combine(live.ModRoot, mod.Folder));
+            var folder = Path.Combine(live.ModRoot, mod.Folder);
+            _weight = _pieces.Count == 0 ? null : Task.Run(() => ModMover.WeightOf(folder));
             if (_pieces.Count == 0)
                 (_message, _wrong) = ("This mod has no models of clothes or jewelry, so there is nothing to move. Mods that only change colors, hair, tails or bodies do not work here.", true);
         }
@@ -137,6 +146,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
     private string ItemName(string slot, string id)
         => game.ItemsFor(slot).FirstOrDefault(i => i.Id == id).Name is { Length: > 0 } name ? name.Split(", ") is var names && names.Length > 1 ? $"{names[0]} +{names.Length - 1} more" : name : id;
 
+    /// <summary>Step 1: a button for each piece, that opens the list of items below it.</summary>
     private void DrawItems()
     {
         NeuroStyle.Section("1. Which item", "Click a piece to put it on another item. Skip this if you only want more races.", NeuroStyle.Choice);
@@ -152,6 +162,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
         }
     }
 
+    /// <summary>The items of the game a piece can go to.</summary>
     private void DrawPicker(ModMover.Piece piece, string slot)
     {
         Im.Item.SetNextWidthFull();
@@ -192,6 +203,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
             NeuroStyle.Note("Type to find more.");
     }
 
+    /// <summary>Remembers the new item of a piece, or forgets it.</summary>
     private void Move(ModMover.Piece piece, (string Id, string Name)? to)
     {
         // A ring is one item with a model for each hand, so both go along.
@@ -208,6 +220,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
         _message = string.Empty;
     }
 
+    /// <summary>Step 2: female on the left, male on the right.</summary>
     private void DrawRaces()
     {
         NeuroStyle.Section("2. Which races", "Tick the ones it has to work for too. Skip this if it is fine already.", NeuroStyle.Choice);
@@ -223,6 +236,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
         NeuroStyle.Note("This changes the clothes to the height and build of a race. It does not fit them to another body mod.");
     }
 
+    /// <summary>The tick of one race. It can not be changed if the mod works for that race already.</summary>
     private void DrawRace((ushort Race, string Name) race)
     {
         var already = _pieces.All(p => ModMover.Fits(p, race.Race));
@@ -243,10 +257,14 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
     private string AutoName
         => $"{_mod?.Name} ({string.Join(", ", _moves.Values.Select(m => m.Name).Distinct().Take(1).Concat(_races.Count switch { 0 => [], 1 => [ModMover.AllRaces.First(r => _races.Contains(r.Race)).Name.Split(',')[0]], _ => ["more races"] }))})";
 
+    /// <summary>Step 3: the name, how big it becomes, and the button.</summary>
     private void DrawMake()
     {
         NeuroStyle.Section("3. Make it", string.Empty, NeuroStyle.Choice);
-        var ready = _moves.Count > 0 || _races.Count > 0;
+        var clash = ModMover.Clash(_pieces, _moves.ToDictionary(m => m.Key, m => m.Value.Id));
+        if (clash.Length > 0)
+            NeuroStyle.Problem(clash);
+        var ready = clash.Length == 0 && (_moves.Count > 0 || _races.Count > 0);
         if (ready)
         {
             var name = _name.Length > 0 ? _name : AutoName;
@@ -254,16 +272,23 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
             if (Im.Input.Text("##changename"u8, ref name, "Name of the new mod"u8, maxLength: 96))
                 _name = name.Trim().Length > 0 ? name : string.Empty;
             CtrlHelper.AddHoverText("The name of the new mod in Penumbra.");
+            if (_weight is { IsCompletedSuccessfully: true, Result: var weight })
+                NeuroStyle.Note($"The new mod will be about {Size(weight.With(_pieces, _races))}. The old one is {Size(weight.Files)}.");
         }
 
         using (Im.Disabled(!ready))
         {
-            if (NeuroStyle.Button(_making != null ? "Making it..." : ready ? "Make the new mod" : "Pick an item or a race first", "makechange", NeuroStyle.Action, Wide))
+            if (NeuroStyle.Button(_making != null ? "Making it..." : ready ? "Make the new mod" : clash.Length > 0 ? "Pick another item first" : "Pick an item or a race first", "makechange", NeuroStyle.Action, Wide))
                 Make((_name.Length > 0 ? _name : AutoName).Trim());
         }
         CtrlHelper.AddHoverText("Makes a new mod and puts it in Penumbra, with the options you have chosen now.\nYour old mod is not changed.");
     }
 
+    /// <summary>A number of bytes the way people say it, such as 727 MB or 2.1 GB.</summary>
+    private static string Size(long bytes)
+        => bytes >= 1_000_000_000 ? $"{bytes / 1e9:0.0} GB" : $"{Math.Max(1, bytes / 1e6):0} MB";
+
+    /// <summary>Makes the new mod in the background. <see cref="TakeResult"/> gives it to Penumbra when it is done.</summary>
     private void Make(string name)
     {
         if (_mod is not { } mod)
@@ -291,7 +316,8 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
                     var plan = ModMover.Make(source, name, wish, new ModMover.Game(path => game.InGame(path) ? game.ReadFile(path, path) : null, game.InGame, shapes, sources.BoneParents));
                     var folder = StitchWriter.FreeFolder(root, name);
                     ModMover.Write(root, folder, plan);
-                    return new Result(folder, name, string.Empty, plan.Notes);
+                    var bytes = new DirectoryInfo(Path.Combine(root, folder)).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length);
+                    return new Result(folder, name, string.Empty, plan.Notes, bytes);
                 }
                 catch (Exception ex)
                 {
@@ -307,6 +333,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
         }
     }
 
+    /// <summary>Takes the new mod when it is done, and gives it to Penumbra. On the main thread, as Penumbra needs that.</summary>
     private void TakeResult()
     {
         if (_making is not { IsCompleted: true } making)
@@ -326,6 +353,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
             _wrong = problem.Length > 0;
             var wear = _moves.Count > 0 ? $"\nWear {string.Join(" and ", _moves.Values.Select(m => m.Name).Distinct())} to see it." : string.Empty;
             _message = (_wrong ? problem : on ? $"Done! \"{result.Name}\" is in Penumbra and turned on.{wear}" : $"Done! \"{result.Name}\" is in Penumbra. It is off, as the old mod is off too. Turn it on there.{wear}")
+                + (_wrong ? string.Empty : $"\nIt is {Size(result.Bytes)}.")
                 + (result.Notes.Count > 0 ? "\n\nGood to know:\n" + string.Join("\n", result.Notes) : string.Empty);
             // On the same item only one of the two is needed.
             _canTurnOff = on && _pieces.All(p => !_moves.ContainsKey(p.Key));
@@ -338,6 +366,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
         }
     }
 
+    /// <summary>What happened, and the button to turn the old mod off.</summary>
     private void DrawMessage()
     {
         if (_message.Length == 0)

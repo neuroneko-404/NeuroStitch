@@ -42,8 +42,6 @@ public sealed class PluginConfiguration
 
     public sealed class EditorSettings
     {
-        /// <summary>The user read the warning and made a backup.</summary>
-        public bool WarningAccepted { get; set; }
         public bool ShowAfterRestart { get; set; }
 
         /// <summary>Clothes that were open in the Neuro Bone Editor were taken over already.</summary>
@@ -96,6 +94,7 @@ public sealed class PluginConfiguration
     public EditorSettings Editor
         => _saved.Editor;
 
+    /// <summary>Reads the settings. A damaged file is put aside and the plugin starts with new ones.</summary>
     public PluginConfiguration(IDalamudPluginInterface pi, Logger logger)
     {
         _logger = logger;

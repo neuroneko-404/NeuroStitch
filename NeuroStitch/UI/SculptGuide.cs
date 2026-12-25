@@ -18,6 +18,7 @@ public sealed class SculptGuide
     /// <summary>The clothes that are shown on the body. It stands on their soles.</summary>
     public Func<IEnumerable<SculptPiece>> Worn { get; set; } = () => [];
 
+    /// <summary>Looks for the ground and the top of the head again, but only if the body or what it wears changed.</summary>
     private void Read(SculptMesh mesh)
     {
         var worn = Worn().ToList();

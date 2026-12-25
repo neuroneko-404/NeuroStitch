@@ -6,6 +6,7 @@ using WindowSizeConstraints = Dalamud.Interface.Windowing.WindowSizeConstraints;
 
 namespace NeuroStitch.UI;
 
+/// <summary>The window: the menu on the left, the page that is open, the settings and the patch notes. The pages themselves are the other files in this folder.</summary>
 public sealed class MainWindow : LunaWindow, IDisposable
 {
     public enum Page
@@ -59,6 +60,7 @@ public sealed class MainWindow : LunaWindow, IDisposable
         };
     }
 
+    /// <summary>The patch notes if there are new ones, else the menu and the open page.</summary>
     public override void Draw()
     {
         _notes |= PatchNotes.TakeUnread(_configuration, PatchNotes.Version);
@@ -103,6 +105,7 @@ public sealed class MainWindow : LunaWindow, IDisposable
         }
     }
 
+    /// <summary>The patch notes, shown once after an update.</summary>
     private void DrawNotes()
     {
         NeuroStyle.Section($"New in {PatchNotes.Version}", "You see this only once.", NeuroStyle.Selected);
@@ -120,6 +123,7 @@ public sealed class MainWindow : LunaWindow, IDisposable
             _notes = false;
     }
 
+    /// <summary>The menu on the left. A new page needs a row here.</summary>
     private void DrawMenu(bool narrow, bool canChange)
     {
         DrawPageButton(Page.Edit, FontAwesomeIcon.PaintBrush, NeuroStyle.Selected, "Edit clothes", "Brush, move and hide parts of clothes, and make toggles.", narrow);
@@ -177,6 +181,7 @@ public sealed class MainWindow : LunaWindow, IDisposable
         CtrlHelper.AddHoverText("Copies what went wrong, so you can paste it in a message.\nFolders and the name of your computer's user are left out. Names of mods can be in it.");
     }
 
+    /// <summary>A row of the menu that opens a page.</summary>
     private void DrawPageButton(Page page, FontAwesomeIcon icon, Vector4 color, string name, string help, bool narrow)
     {
         if (!DrawMenuRow($"page{page}", icon, color, name, help, _page == page, narrow, NeuroNews.HasDot(_configuration, page)))
@@ -190,6 +195,7 @@ public sealed class MainWindow : LunaWindow, IDisposable
         _page = page;
     }
 
+    /// <summary>One row of the menu. True if it was clicked.</summary>
     private static bool DrawMenuRow(string id, FontAwesomeIcon icon, Vector4 color, string name, string help, bool open, bool narrow, bool dot = false)
     {
         var scale = ImGuiHelpers.GlobalScale;
@@ -213,6 +219,7 @@ public sealed class MainWindow : LunaWindow, IDisposable
         return clicked;
     }
 
+    /// <summary>The settings page.</summary>
     private void DrawSettings()
     {
         var ui = _configuration.UISettings;
@@ -230,7 +237,6 @@ public sealed class MainWindow : LunaWindow, IDisposable
             CopyProblem();
 
         NeuroStyle.Section("Good to know", string.Empty, NeuroStyle.Choice);
-        NeuroStyle.Note("Neuro Stitch is experimental, so keep a backup of your mods.");
         NeuroStyle.Note("Only trying it on? Press Take it off again in Edit clothes and your normal clothes are back.");
         NeuroStyle.Note($"Saved in a mod? Then it stays, also without this plugin. To get the original back, press Undo saves, or open that mod in Penumbra and pick {Features.Sculpt.ModOptionWriter.Off} under \"{Features.Sculpt.ModOptionWriter.GroupName}\".");
     }

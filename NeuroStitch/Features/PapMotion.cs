@@ -145,6 +145,7 @@ public sealed unsafe class PapMotion
             && Inside(binding->FloatTrackToFloatSlotIndices, animation->NumberOfFloatTracks, skeleton->FloatSlots.Length);
     }
 
+    /// <summary>Lets the game work out every bone for each moment, and copies the result. After this nothing of the game is needed any more.</summary>
     private static (PapMotion?, string) Sample(FFXIVClientStructs.Havok.Animation.Rig.hkaSkeleton* skeleton, hkaAnimationBinding* binding, bool own)
     {
         var animation = binding->Animation.ptr;

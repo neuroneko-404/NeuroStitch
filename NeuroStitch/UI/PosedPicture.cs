@@ -8,7 +8,7 @@ using NeuroStitch.Features;
 namespace NeuroStitch.UI;
 
 /// <summary>
-/// A picture of a character in a pose, for the bone editor. It is drawn in the background, because the game waits
+/// A picture of a character in a pose. It is drawn in the background, because the game waits
 /// for everything a window does itself. The window shows the last picture until the next one is done.
 /// </summary>
 /// <typeparam name="TMarks">What belongs to a picture, such as where its dots are. They have to be drawn with the picture they were made for, or they slide over it.</typeparam>
@@ -119,6 +119,7 @@ public sealed class PosedPicture<TMarks>(string name) : IDisposable where TMarks
         canvas.Image = null;
     }
 
+    /// <summary>Poses and draws all models. Runs in the background, so it only uses the copies in the scene.</summary>
     private void Draw(ITextureProvider textures, Scene scene, Canvas canvas, bool fine)
     {
         _drawn.Clear();
@@ -151,6 +152,7 @@ public sealed class PosedPicture<TMarks>(string name) : IDisposable where TMarks
         canvas.Marks = scene.Marks;
     }
 
+    /// <summary>Waits until the picture that is being drawn is done, before its memory is given back.</summary>
     public void Dispose()
     {
         try

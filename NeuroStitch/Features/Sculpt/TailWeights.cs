@@ -38,6 +38,7 @@ public static partial class ModelMeshLoader
         private const int PerBone = 8;
         private readonly List<(float Along, Vector3 Place, float[] Follows)> _steps = [];
 
+        /// <summary>Works out the middle line of a tail, and which bones pull at each place along it.</summary>
         public TailLine(IEnumerable<(float Along, Vector3 Place, float[] Follows)> points)
         {
             foreach (var step in points.GroupBy(p => (int)MathF.Round(p.Along * PerBone)).Where(g => g.Count() >= 3).OrderBy(g => g.Key))
@@ -149,6 +150,7 @@ public static partial class ModelMeshLoader
         return Spread(old) is var before and > 1e-6 && Math.Abs(Spread(now) / before - 1d) > 0.03;
     }
 
+    /// <summary>Gives every point of a mesh the bones of the place it has along the line now.</summary>
     private static void FollowLine(MdlFile mdl, int meshIndex, int lod, byte[] bytes, int start, TailLine line, Vector3[] old, Vector3[] now, float[] along, float[][] follows)
     {
         var mesh = mdl.Meshes[meshIndex];

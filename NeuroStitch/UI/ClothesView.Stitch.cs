@@ -107,6 +107,7 @@ public sealed partial class ClothesView
         DrawStitchSave();
     }
 
+    /// <summary>A few examples of what this page is for.</summary>
     private static void DrawStitchHelp()
     {
         NeuroStyle.Note("Mix clothes: open two mods, tick the top of one and the legs of the other, then stitch.");
@@ -127,6 +128,7 @@ public sealed partial class ClothesView
         Im.Line.Spacing();
     }
 
+    /// <summary>The buttons to open mods to take pieces from.</summary>
     private void DrawStitchMods()
     {
         var half = WideButton(2);
@@ -165,6 +167,7 @@ public sealed partial class ClothesView
         }
     }
 
+    /// <summary>All pieces of the open mods, with a tick for those that go into the new mod.</summary>
     private void DrawStitchPieces()
     {
         var shown = _pieces.Where(p => !p.Item.Hidden.Contains(p.Key)).ToList();
@@ -272,6 +275,7 @@ public sealed partial class ClothesView
         Im.Line.Spacing();
     }
 
+    /// <summary>The name of the new mod and the button to make it.</summary>
     private void DrawStitchSave()
     {
         var pieces = StitchPieces();
@@ -370,6 +374,7 @@ public sealed partial class ClothesView
             + string.Join("\n", together.Select((p, i) => $"{p.Label}: {MaterialsOf(p, i > 0 && p.Slot is not ("til" or "zer")).Count}")));
     }
 
+    /// <summary>The button to make a piece part of another one.</summary>
     private void DrawSewOnto(SculptPiece piece)
     {
         if (StitchPieces().Any(p => HostOf(p) == piece))
@@ -383,6 +388,7 @@ public sealed partial class ClothesView
         CtrlHelper.AddHoverText("Makes this piece part of another one, so you wear both with one item.\nFor example a hat that comes with a top: then your hat slot is free. Or a clip that is part of your hair.\n\nThe game can show 10 materials in one item. The list shows how many it would be.");
     }
 
+    /// <summary>The pieces this one can be sewn onto.</summary>
     private void DrawSewOntoMenu()
     {
         // Opened here, outside the row of the piece, so it has the same name where it is opened and drawn.
@@ -545,6 +551,7 @@ public sealed partial class ClothesView
     private static string OwnSlot(SculptPiece piece)
         => ModModels.IsGlasses(piece.Key) ? "gls" : piece.Slot;
 
+    /// <summary>The items of the game a piece can go to in the new mod.</summary>
     private void DrawLandsOnMenu()
     {
         if (_openOnto)

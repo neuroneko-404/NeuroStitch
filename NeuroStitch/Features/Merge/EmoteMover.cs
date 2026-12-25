@@ -191,6 +191,7 @@ public static partial class EmoteMover
         private readonly Dictionary<(string Key, bool Start), HashSet<string>> _ownNames = [];
         private readonly HashSet<string> _taken = new(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>Reads the lists of options of the mod, in a copy that is changed later.</summary>
         public Work(ModMerger.Source source, IReadOnlyList<Place> places, ModMover.Game? game)
         {
             (_folder, _game) = (source.Folder, game);
@@ -305,6 +306,7 @@ public static partial class EmoteMover
         private static int PriorityOf(JObject? part)
             => part?["Priority"] is { Type: JTokenType.Integer } priority ? (int)priority : 0;
 
+        /// <summary>Takes the picked animations out of the old options, and gives each a list with the emotes it can play on.</summary>
         public ModMover.Plan Make(string name, IReadOnlyDictionary<int, IReadOnlyCollection<Place>> onto)
         {
             var named = Named();
@@ -589,6 +591,7 @@ public static partial class EmoteMover
             return free;
         }
 
+        /// <summary>Collects the files the new mod needs, leaves out what is missing or not used, and gives the mod its own name and id.</summary>
         private ModMover.Plan Finish(string name)
         {
             var made = _changes.Select(c => c.To).ToHashSet(StringComparer.OrdinalIgnoreCase);

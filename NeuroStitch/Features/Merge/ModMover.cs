@@ -44,6 +44,16 @@ public static partial class ModMover
     {
         /// <summary>Files that are read, changed and written one at a time, because together they would not fit in the memory.</summary>
         public List<(string From, string To, Func<byte[], byte[]> Change)> Changes { get; init; } = [];
+
+        /// <summary>
+        /// A folder with models that were made for other races, until the mod is written. They wait on the disk and not in the memory:
+        /// a mod with 120 sizes for every race can be more than 10 GB.
+        /// </summary>
+        public string? Scratch { get; init; }
+
+        /// <summary>Clears the scratch folder. <see cref="Write"/> does this by itself; only needed for a plan that is not written.</summary>
+        public void Discard()
+            => DeleteScratch(Scratch);
     }
 
     public static readonly (ushort Race, string Name)[] AllRaces =
@@ -116,23 +126,141 @@ public static partial class ModMover
     public static bool Fits(Piece piece, ushort race)
         => ((GenderRace)race).Dependencies().Any(r => piece.Races.Contains((ushort)r));
 
+    /// <summary>How big a mod is, to say beforehand how big a copy of it becomes.</summary>
+    /// <param name="Files">The files its options use, in bytes.</param>
+    /// <param name="Models">For each piece: the models of every option that has some, by race, with their sizes.</param>
+    public sealed record Weight(long Files, Dictionary<string, List<Dictionary<ushort, (string File, long Bytes)>>> Models)
+    {
+        /// <summary>About how many bytes the new mod is. Every race that is added gets a model of its own in each size.</summary>
+        public long With(IEnumerable<Piece> pieces, IReadOnlyCollection<ushort> races)
+            => Files + pieces.Sum(piece => races.Where(r => !Fits(piece, r)).Sum(race =>
+            {
+                var order = Closest(piece, race);
+                return Models.GetValueOrDefault(piece.Key)?.Select(m => m[order.First(m.ContainsKey)]).DistinctBy(m => m.File).Sum(m => m.Bytes) ?? 0;
+            }));
+    }
+
+    /// <summary>Looks up the sizes of all files of a mod. Only asks how big they are, so it is quick, but not for the main thread.</summary>
+    public static Weight WeightOf(string folder)
+    {
+        var sizes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        long SizeOf(string relative)
+        {
+            relative = Norm(relative);
+            if (sizes.TryGetValue(relative, out var known))
+                return known;
+
+            var path = Path.Combine(folder, relative.Replace('/', Path.DirectorySeparatorChar));
+            return sizes[relative] = ModMerger.IsInside(folder, path) && SculptLive.AnyCase(path) is { } file ? new FileInfo(file).Length : 0;
+        }
+
+        var models = new Dictionary<string, List<Dictionary<ushort, (string, long)>>>();
+        foreach (var data in AllData(ModMerger.Load(folder)))
+        {
+            var here = new Dictionary<string, Dictionary<ushort, (string, long)>>();
+            foreach (var entry in Entries(data, "Files"))
+            {
+                var file = (string)entry.Value!;
+                var bytes = SizeOf(file);
+                if (ModelRegex().Match(Norm(entry.Name)) is not { Success: true } match)
+                    continue;
+
+                var key = match.Groups["key"].Value;
+                (here.TryGetValue(key, out var races) ? races : here[key] = [])[ushort.Parse(match.Groups["race"].Value)] = (Norm(file), bytes);
+            }
+
+            foreach (var (key, races) in here)
+                (models.TryGetValue(key, out var all) ? all : models[key] = []).Add(races);
+        }
+
+        return new Weight(sizes.Values.Sum(), models);
+    }
+
+    /// <summary>The races a piece has models for, the best one to make a model for another race from first: the same gender, then the plainest.</summary>
+    private static List<ushort> Closest(Piece piece, ushort race)
+        => piece.Races.OrderBy(r => r / 100 % 2 == race / 100 % 2 ? 0 : 1).ThenBy(r => r).ToList();
+
+    /// <summary>
+    /// Why these moves can not be done together, said simply, or empty if they can. Ask this before <see cref="Make"/>.
+    /// </summary>
+    /// <param name="moves">The new item for each piece that moves, by the key of the piece.</param>
+    public static string Clash(IReadOnlyList<Piece> pieces, IReadOnlyDictionary<string, string> moves)
+    {
+        string To(Piece piece)
+            => moves.GetValueOrDefault(piece.Key, piece.Id);
+        if (pieces.GroupBy(p => $"{To(p)}_{p.Slot}").FirstOrDefault(g => g.Count() > 1) is { } same)
+            return $"Two pieces would land on the same item ({To(same.First())}), and the game can only show one of them. Pick another item for one.";
+
+        return Order(pieces.Where(p => To(p) != p.Id).GroupBy(p => p.Id).ToDictionary(g => g.Key, g => g.Select(To).ToHashSet())) == null
+            ? "These pieces swap items with each other, which does not work in one go. Pick a free item for one of them."
+            : string.Empty;
+    }
+
+    /// <summary>
+    /// The order to move items in: one that others move onto goes first, so its own files are gone before the new ones come.
+    /// </summary>
+    /// <param name="targets">For each item that moves: the items its pieces go to.</param>
+    /// <returns>Null when items go round in a circle, such as two that swap.</returns>
+    private static List<string>? Order(Dictionary<string, HashSet<string>> targets)
+    {
+        var order = new List<string>();
+        var left = targets.Keys.Order(StringComparer.Ordinal).ToList();
+        while (left.Count > 0)
+        {
+            if (left.FirstOrDefault(id => !targets[id].Any(left.Contains)) is not { } next)
+                return null;
+
+            order.Add(next);
+            left.Remove(next);
+        }
+
+        return order;
+    }
+
+    /// <summary>Clears a scratch folder. It is no problem if that fails.</summary>
+    private static void DeleteScratch(string? folder)
+    {
+        try
+        {
+            if (folder != null && Directory.Exists(folder))
+                Directory.Delete(folder, true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // It is in the folder for temporary files, so the computer clears it some day.
+        }
+    }
+
+    /// <summary>Works out the new mod. Nothing is written into the folder of Penumbra yet, see <see cref="Write"/>.</summary>
+    /// <exception cref="InvalidOperationException">The moves clash, see <see cref="Clash"/>.</exception>
     public static Plan Make(ModMerger.Source source, string name, Wish wish, Game game)
-        => new Work(source, wish, game).Make(name);
+    {
+        var work = new Work(source, wish, game);
+        try
+        {
+            return work.Make(name);
+        }
+        catch
+        {
+            DeleteScratch(work.Scratch);
+            throw;
+        }
+    }
 
     /// <summary>Writes the new mod into its own folder. It still has to be added to Penumbra.</summary>
     public static void Write(string modRoot, string folder, Plan plan)
     {
         var root = Path.Combine(modRoot, folder);
-        if (Directory.Exists(root))
-            throw new IOException($"{folder} is there already.");
-
         // Written next to it first, so a half written mod never shows up in Penumbra.
         var temporary = root + ".writing";
-        if (Directory.Exists(temporary))
-            Directory.Delete(temporary, true);
-        Directory.CreateDirectory(temporary);
         try
         {
+            if (Directory.Exists(root))
+                throw new IOException($"{folder} is there already.");
+
+            if (Directory.Exists(temporary))
+                Directory.Delete(temporary, true);
+            Directory.CreateDirectory(temporary);
             string Target(string to)
             {
                 var target = Path.Combine(temporary, to.Replace('\\', Path.DirectorySeparatorChar));
@@ -155,8 +283,16 @@ public static partial class ModMover
                 Directory.Delete(temporary, true);
             throw;
         }
+        finally
+        {
+            plan.Discard();
+        }
     }
 
+    /// <summary>
+    /// Makes one plan. The steps are in <see cref="Make"/>: move the items, keep textures that others still use, add the races, and collect the files.
+    /// It changes its own copy of the options of the mod (<c>_meta</c>), never the mod itself.
+    /// </summary>
     private sealed class Work
     {
         private readonly string _folder;
@@ -170,6 +306,12 @@ public static partial class ModMover
         private readonly Dictionary<string, byte[]> _written = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string?> _found = new(StringComparer.OrdinalIgnoreCase);
 
+        // The models for other races: their place in the new mod, and where they wait on the disk.
+        private readonly Dictionary<string, string> _reshaped = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>See <see cref="Plan.Scratch"/>. Null until something is put in it.</summary>
+        public string? Scratch { get; private set; }
+
         // The new items, by the old one: a top and gloves of the same set can go to different ones.
         private readonly Dictionary<string, List<Piece>> _movedOf;
         private readonly Dictionary<string, List<Piece>> _keptOf;
@@ -180,6 +322,7 @@ public static partial class ModMover
         // Textures that were taken away from an item that moved.
         private readonly List<(JObject Data, string List, string Path, string Value)> _left = [];
 
+        /// <summary>Reads the mod, turns on the options that are on now, and sorts the pieces in those that move and those that stay.</summary>
         public Work(ModMerger.Source source, Wish wish, Game game)
         {
             (_folder, _wish, _game) = (source.Folder, wish, game);
@@ -211,6 +354,7 @@ public static partial class ModMover
             return _found[relative] = ModMerger.IsInside(_folder, path) ? SculptLive.AnyCase(path) : null;
         }
 
+        /// <summary>All steps in the right order. The materials are read first, as they decide which files go along with which piece.</summary>
         public Plan Make(string name)
         {
             foreach (var piece in _movedOf.Values.SelectMany(p => p))
@@ -218,8 +362,11 @@ public static partial class ModMover
             foreach (var piece in _keptOf.Where(k => _movedOf.ContainsKey(k.Key)).SelectMany(k => k.Value))
                 _materials[piece.Key] = MaterialsOf(piece);
 
-            foreach (var (id, pieces) in _movedOf)
-                MoveSet(id, pieces, _keptOf.GetValueOrDefault(id) ?? []);
+            if (Clash(_pieces, _wish.Moves) is { Length: > 0 } clash)
+                throw new InvalidOperationException(clash);
+
+            foreach (var id in Order(_movedOf.ToDictionary(m => m.Key, m => m.Value.Select(To).ToHashSet()))!)
+                MoveSet(id, _movedOf[id], _keptOf.GetValueOrDefault(id) ?? []);
             KeepShared();
             foreach (var piece in _pieces)
                 AddRaces(piece);
@@ -238,6 +385,7 @@ public static partial class ModMover
             }
         }
 
+        /// <summary>The names of the materials that the models of a piece use, over all options.</summary>
         private HashSet<string> MaterialsOf(Piece piece)
         {
             var names = new ConcurrentDictionary<string, byte>();
@@ -311,6 +459,7 @@ public static partial class ModMover
                             var bytes = !isMaterial ? null : list == "Files" ? OnDisk(value) is { } disk ? File.ReadAllBytes(disk) : null : _game.Read(Norm(value));
                             if (bytes == null)
                             {
+                                Tell(own, Onto(path, to), value);
                                 own[Onto(path, to)] = value;
                                 continue;
                             }
@@ -318,7 +467,9 @@ public static partial class ModMover
                             // A swap that is a material of the game becomes a file, as its textures have other names now.
                             if (data["Files"] is not JObject files)
                                 data["Files"] = files = new JObject();
-                            files[Onto(path, to)] = Material(bytes, $"{list}:{Norm(value)}", to, file);
+                            var place = Material(bytes, $"{list}:{Norm(value)}", to, file);
+                            Tell(files, Onto(path, to), place);
+                            files[Onto(path, to)] = place;
                         }
 
                         if (stays)
@@ -357,6 +508,16 @@ public static partial class ModMover
                         List(_always, "FileSwaps")[target] = old;
                 }
             }
+        }
+
+        /// <summary>
+        /// Says it when a file of a piece that moves takes the place of another file of the mod. That only happens when the mod changes
+        /// the new item too, and used the same names for both.
+        /// </summary>
+        private void Tell(JObject list, string path, string value)
+        {
+            if (list[path] is { Type: JTokenType.String } there && Norm((string)there!) != Norm(value))
+                _notes.Add($"The mod has two different files for {Path.GetFileName(path)} now, and only one can be used. If the colors look wrong, pick another item.");
         }
 
         /// <summary>Textures of an item that moved can also be used by a piece of another item. Those stay where they were too.</summary>
@@ -550,6 +711,7 @@ public static partial class ModMover
                 return about.ToString(Formatting.None);
             }).Reverse().Select(c => (JObject)c.DeepClone()).ToList();
 
+        /// <summary>What the game itself knows about the old item, written for the new one: what it hides, how its visor moves, its extra bones.</summary>
         private List<JObject> OfGame(string slot, int from, int to)
         {
             var found = new List<JObject>();
@@ -626,9 +788,7 @@ public static partial class ModMover
             var models = ModelsOf(key).ToList();
             foreach (var race in _wish.Races.Where(r => !Fits(piece, r)))
             {
-                // The closest one the mod has: first of the same gender, then the plainest.
-                var order = piece.Races.OrderBy(r => r / 100 % 2 == race / 100 % 2 ? 0 : 1).ThenBy(r => r).ToList();
-                if (Reshape(models, order, race))
+                if (Reshape(models, Closest(piece, race), race))
                 {
                     races.Add(race);
                     made.Add(race);
@@ -704,12 +864,23 @@ public static partial class ModMover
                 return false;
 
             var jobs = models.GroupBy(m => m.Data).Select(g => g.OrderBy(m => order.IndexOf(m.Race)).First()).ToList();
-            var results = new ConcurrentDictionary<(string File, ushort From), byte[]?>();
+            // The name of each new model, by the one it was made from. Null if it could not be made.
+            var results = new ConcurrentDictionary<(string File, ushort From), string?>();
+            var scratch = Scratch ??= Directory.CreateTempSubdirectory("NeuroStitch-").FullName;
             Parallel.ForEach(jobs.Select(j => (File: Norm((string)j.File.Value!), Disk: OnDisk((string)j.File.Value!), From: j.Race)).DistinctBy(j => (j.File, j.From)), new ParallelOptions { MaxDegreeOfParallelism = 3 }, job =>
             {
                 try
                 {
-                    results[(job.File, job.From)] = job.Disk == null ? null : ModelMeshLoader.BetweenRaces(File.ReadAllBytes(job.Disk), shapes, job.From, race, _game.BoneParents);
+                    if (job.Disk == null || ModelMeshLoader.BetweenRaces(File.ReadAllBytes(job.Disk), shapes, job.From, race, _game.BoneParents) is not { } bytes)
+                    {
+                        results[(job.File, job.From)] = null;
+                        return;
+                    }
+
+                    // Each job has a file of its own, so two that make the same model do not write in one file together.
+                    var waiting = Path.Combine(scratch, $"{Guid.NewGuid():N}.mdl");
+                    File.WriteAllBytes(waiting, bytes);
+                    results[(job.File, job.From)] = $"{System.Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))[..12].ToLowerInvariant()}|{waiting}";
                 }
                 catch (Exception ex) when (ex is not (IOException or UnauthorizedAccessException))
                 {
@@ -723,16 +894,15 @@ public static partial class ModMover
             foreach (var (data, file, from) in jobs)
             {
                 var source = Norm((string)file.Value!);
-                if (results[(source, from)] is not { } bytes)
+                if (results[(source, from)]?.Split('|') is not [var hash, var waiting])
                 {
                     failed++;
                     continue;
                 }
 
                 var path = StitchWriter.ForRace(file.Name, race);
-                var hash = System.Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))[..12].ToLowerInvariant();
                 var place = $"races\\c{race:D4}\\{hash}_{Path.GetFileName(path)}";
-                _written[place] = bytes;
+                _reshaped[place] = waiting;
                 List(data, "Files")[path] = place;
             }
 
@@ -741,6 +911,7 @@ public static partial class ModMover
             return true;
         }
 
+        /// <summary>Collects the files the new mod needs and gives it its name and id.</summary>
         private Plan Finish(string name)
         {
             var copies = new Dictionary<string, (string From, string To)>(StringComparer.OrdinalIgnoreCase);
@@ -755,6 +926,12 @@ public static partial class ModMover
                     var relative = ((string)file.Value!).Replace('/', '\\');
                     if (_written.ContainsKey(relative))
                         continue;
+
+                    if (_reshaped.TryGetValue(relative, out var waiting))
+                    {
+                        copies.TryAdd(relative, (waiting, relative));
+                        continue;
+                    }
 
                     if (OnDisk(relative) is not { } disk)
                     {
@@ -793,7 +970,7 @@ public static partial class ModMover
             _meta["LastWrite"] = DateTime.UtcNow.ToString("O");
             _meta["Name"] = name.Trim().Length > 0 ? name.Trim() : old;
             _meta["Description"] = $"Changed with Neuro Stitch, from: {old}\n\n{(string?)_meta["Description"]}".Trim();
-            return new Plan(_meta, copies.Values.ToList(), _written, _notes.Distinct().ToList());
+            return new Plan(_meta, copies.Values.ToList(), _written, _notes.Distinct().ToList()) { Scratch = Scratch };
         }
     }
 

@@ -64,6 +64,7 @@ public sealed class SculptLive : IDisposable
     public bool IsShown
         => _active;
 
+    /// <summary>Only remembers what it needs. Nothing is put on until it is asked for.</summary>
     public SculptLive(IDalamudPluginInterface pi, IDataManager data, IObjectTable objects, IFramework framework, PluginConfiguration configuration, ClothesStore clothes, Logger logger)
     {
         _pi = pi;
@@ -283,6 +284,7 @@ public sealed class SculptLive : IDisposable
 
     private sealed class Remembered(string mod, string place, string backups, Logger logger) : IDisposable
     {
+        /// <summary>Takes off what is being tried on, and stops listening to the game.</summary>
         public void Dispose()
         {
             try
@@ -491,6 +493,7 @@ public sealed class SculptLive : IDisposable
         return names.Where(n => on.Contains(n.Value)).Select(n => n.Key).ToHashSet();
     }
 
+    /// <summary>Sets the ticks of the hidden parts in Penumbra, so the character looks like the view.</summary>
     private void TickSwitches(Sources sources, SculptItem item, HashSet<string> ticked)
     {
         // Also when nothing is ticked: a tick that moved up must not take over from the one that went away.
@@ -884,6 +887,7 @@ public sealed class SculptLive : IDisposable
         Refresh();
     }
 
+    /// <summary>Writes the changed models into the folder of the plugin, in the background. Gives back the file for each game path.</summary>
     private Dictionary<string, string> WriteModels(Sources sources, List<SculptItem> items, out List<string> problems)
     {
         problems = new List<string>();
@@ -980,6 +984,7 @@ public sealed class SculptLive : IDisposable
         return paths;
     }
 
+    /// <summary>The folder for the changed models. In the folder of Penumbra if that is possible, so sync plugins can find the files.</summary>
     private string FolderIn(string mods)
     {
         try
@@ -1091,6 +1096,7 @@ public sealed class SculptLive : IDisposable
         return mod.Find(options).Where(m => m.GamePath.Equals(gamePath, StringComparison.OrdinalIgnoreCase)).Select(m => m.File).FirstOrDefault();
     }
 
+    /// <summary>Asks Penumbra to use the written files, on the main thread. Does nothing if something newer was started in the meantime.</summary>
     private void PutOn(int run, Sources sources, Dictionary<string, string> paths, List<string> problems)
     {
         // Switched off, or the plugin closed, while the files were being written.
@@ -1140,6 +1146,7 @@ public sealed class SculptLive : IDisposable
         }
     }
 
+    /// <summary>Asks Penumbra to stop using the files, so the character looks like before.</summary>
     private void TakeOff(bool redraw)
     {
         _active = false;
@@ -1161,6 +1168,7 @@ public sealed class SculptLive : IDisposable
             TidyLiveFolder();
     }
 
+    /// <summary>Lets the game load the character of the player again, which is when it takes other files.</summary>
     private void Redraw()
     {
         // The plugin can be closed on another thread, where the game may not be touched.

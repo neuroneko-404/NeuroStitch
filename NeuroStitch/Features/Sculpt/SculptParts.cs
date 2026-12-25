@@ -134,6 +134,7 @@ public static partial class ModelMeshLoader
         return onHead;
     }
 
+    /// <summary>A name for a part, from the names in the model that switch it, or else from its material.</summary>
     private static string PartName(MdlFile mdl, int meshIndex, uint mask)
     {
         if ((mask & HeadBit) != 0)
@@ -180,6 +181,7 @@ public static partial class ModelMeshLoader
             => int.Parse(id[..id.IndexOf('.')], System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    /// <summary>What the shapes in a model change: which corner of a triangle goes to which other point.</summary>
     private static IEnumerable<(string Name, int Corner, int Vertex)> ShapeChanges(MdlFile mdl, int meshIndex, int lod)
     {
         foreach (var shape in mdl.Shapes)

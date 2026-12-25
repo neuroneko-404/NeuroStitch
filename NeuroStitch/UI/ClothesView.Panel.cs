@@ -27,6 +27,7 @@ public sealed partial class ClothesView
     public void StartBlank()
         => _startBlank = true;
 
+    /// <summary>Makes the view blank when the window opens. Changes that were not saved can be picked up again.</summary>
     private void PutAside()
     {
         _startBlank = false;
@@ -97,6 +98,7 @@ public sealed partial class ClothesView
         }
     }
 
+    /// <summary>The left side: the steps from picking a mod to saving it.</summary>
     private void DrawSteps(bool saveIsBelow)
     {
         NeuroStyle.Note("Change clothes from your mods by hand, and save them in the mod.");
@@ -145,6 +147,7 @@ public sealed partial class ClothesView
             DrawItem(preset, preset.Item, saveIsBelow);
     }
 
+    /// <summary>Everything of one open mod, that can be folded away.</summary>
     private void DrawItem(ClothesPreset preset, SculptItem item, bool saveIsBelow)
     {
         using var id = Im.Id.Push(preset.Id.ToString());
@@ -204,6 +207,7 @@ public sealed partial class ClothesView
         _saveHeight = Im.Cursor.ScreenPosition.Y - top;
     }
 
+    /// <summary>The last step: trying it on, and saving it in the mod.</summary>
     private void DrawSaveButtons(ClothesPreset preset, SculptItem item)
     {
         var pieces = _pieces.Where(p => p.Item == item).ToList();

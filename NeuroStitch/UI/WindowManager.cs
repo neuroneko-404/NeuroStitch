@@ -4,6 +4,7 @@ using Dalamud.Plugin.Services;
 
 namespace NeuroStitch.UI;
 
+/// <summary>Opens the window: from the plugin list, and with the commands in the chat.</summary>
 public sealed class WindowManager : IDisposable
 {
     private static readonly string[] Commands = ["/neurostitch", "/nst"];
@@ -24,6 +25,7 @@ public sealed class WindowManager : IDisposable
     private readonly ICommandManager _commands;
     private readonly MainWindow _window;
 
+    /// <summary>Adds the window and the commands. Dispose has to take all of it away again.</summary>
     public WindowManager(WindowSystem windows, IUiBuilder ui, ICommandManager commands, MainWindow window)
     {
         (_ui, _commands, _window) = (ui, commands, window);

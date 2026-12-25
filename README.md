@@ -38,7 +38,7 @@ Already using the old Neuro Stitch link? It keeps working. With both links in yo
 ### How is Neuro Bone Editor different from Customize+?
 Customize+ changes bones with a list of numbers. Neuro Bone Editor is built on it and adds a 3D view you can click and drag in, brushes that change the shape of the model itself, and presets that link with your other plugins.
 
-Editing clothes is experimental, so back up your mods first. Neuro Stitch does not fit clothes to another body.
+Saving adds an option to your mod, and Undo saves puts it back. Neuro Stitch does not fit clothes to another body.
 
 ## Based on
 Neuro Stitch comes from the [Neuro Bone Editor](https://github.com/neuroneko-404/NeuroBoneEditor), a modified version (fork) of [Customize+](https://github.com/Aether-Tools/CustomizePlus) by [Risa](https://github.com/RisaDev/) and contributors. It is not made or supported by the Customize+ team, so please do not ask them for help with it.

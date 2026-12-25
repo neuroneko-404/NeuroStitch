@@ -83,6 +83,7 @@ public static class PapNames
             ? size
             : null;
 
+    /// <summary>Changes the names inside the timeline of an animation. New names go at the end, as the old places have no room for longer ones. Null if it can not be read.</summary>
     private static byte[]? Timeline(ReadOnlySpan<byte> old, IReadOnlyDictionary<string, string> names)
     {
         var made = new List<byte>(old.Length + 64);
