@@ -17,6 +17,12 @@ public sealed class PluginConfiguration
         /// <summary>The version of the patch notes that were shown last.</summary>
         public string ReadNotes { get; set; } = string.Empty;
 
+        /// <summary>The list of idles and dances goes by what a mod plays on, not by its name.</summary>
+        public bool EmotesByUse { get; set; }
+
+        /// <summary>And from the end to the start.</summary>
+        public bool EmotesTurned { get; set; }
+
         /// <summary>New functions whose page was opened, so the menu has no dot for them any more.</summary>
         public HashSet<string> SeenNews { get; set; } = new();
 

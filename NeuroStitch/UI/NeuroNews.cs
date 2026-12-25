@@ -8,9 +8,12 @@ public static class NeuroNews
 {
     public const string Motion = "motion_3d";
 
+    public const string Battle = "battle_idles";
+
     private static readonly (string Id, MainWindow.Page Page)[] All =
     [
         (Motion, MainWindow.Page.Emotes),
+        (Battle, MainWindow.Page.Emotes),
     ];
 
     public static bool IsNew(string id)

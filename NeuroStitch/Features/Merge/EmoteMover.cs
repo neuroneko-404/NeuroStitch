@@ -17,6 +17,7 @@ public static partial class EmoteMover
     public enum Kind
     {
         Standing,
+        Battle,
         GroundSit,
         ChairSit,
         Doze,
@@ -29,7 +30,24 @@ public static partial class EmoteMover
     /// <param name="Start">How it begins, or empty.</param>
     /// <param name="Hint">What to type to see it.</param>
     /// <param name="Loops">It goes on until you stop it. Others play once, so nothing can be put on those.</param>
-    public sealed record Place(string Key, string Start, string Name, string Hint, Kind Kind, bool Loops);
+    public sealed record Place(string Key, string Start, string Name, string Hint, Kind Kind, bool Loops)
+    {
+        /// <summary>The game keeps these ready all the time. They have no timeline of their own: that one is shared by all weapons.</summary>
+        public bool Resident
+            => Key.EndsWith(Idle, StringComparison.Ordinal);
+    }
+
+    private const string Idle = "resident/idle";
+
+    /// <summary>What the game calls the way someone stands with each kind of weapon.</summary>
+    private static readonly (string Folder, string Job)[] Stances =
+    [
+        ("bt_swd_sld", "Paladin"), ("bt_2ax_emp", "Warrior"), ("bt_2sw_emp", "Dark Knight"), ("bt_2gb_emp", "Gunbreaker"),
+        ("bt_stf_sld", "White Mage"), ("bt_2bk_emp", "Scholar & Summoner"), ("bt_2gl_emp", "Astrologian"), ("bt_2ff_emp", "Sage"),
+        ("bt_clw_clw", "Monk"), ("bt_2sp_emp", "Dragoon"), ("bt_dgr_dgr", "Ninja"), ("bt_2kt_emp", "Samurai"), ("bt_2km_emp", "Reaper"), ("bt_bld_bld", "Viper"),
+        ("bt_2bw_emp", "Bard"), ("bt_2gn_emp", "Machinist"), ("bt_chk_chk", "Dancer"),
+        ("bt_jst_sld", "Black Mage"), ("bt_2rp_emp", "Red Mage"), ("bt_brs_plt", "Pictomancer"), ("bt_rod_emp", "Blue Mage"),
+    ];
 
     /// <summary>One animation of a mod.</summary>
     /// <param name="On">What it is on in the mod.</param>
@@ -37,7 +55,7 @@ public static partial class EmoteMover
     /// <param name="Files">Where the movement is on the disk, by race.</param>
     public sealed record Animation(int Number, string Name, Place On, long Bytes, IReadOnlyDictionary<ushort, string> Files);
 
-    [GeneratedRegex(@"^chara/human/c(?<race>\d{4})/animation/a0001/bt_common/(?<key>[^.]+)\.pap$")]
+    [GeneratedRegex(@"^chara/human/c(?<race>\d{4})/animation/a0001/(?:bt_common/)?(?<key>[^.]+)\.pap$")]
     private static partial Regex PapRegex();
 
     [GeneratedRegex(@"^emote/(?<sit>[jsl]_)?pose(?<number>\d+)_loop$")]
@@ -50,13 +68,20 @@ public static partial class EmoteMover
         => path.Replace('\\', '/').ToLowerInvariant();
 
     private static string PapPath(ushort race, string key)
-        => $"chara/human/c{race:D4}/animation/a0001/bt_common/{key}.pap";
+        => $"chara/human/c{race:D4}/animation/a0001/{(key.StartsWith("bt_", StringComparison.Ordinal) ? string.Empty : "bt_common/")}{key}.pap";
 
     /// <summary>All idles, dances and other emotes of the game that an animation can be on.</summary>
     /// <param name="emotes">From the list of emotes of the game: the name, what to type for it, the animation, and how it begins.</param>
     public static List<Place> Places(IEnumerable<(string Name, string Command, string Key, string Start)> emotes)
     {
-        var places = new Dictionary<string, Place>();
+        var places = new Dictionary<string, Place> { [Idle] = new(Idle, string.Empty, "Standing idle 0", $"How you stand normally. {Reload}", Kind.Standing, true) };
+        foreach (var (folder, job) in Stances)
+        {
+            var (idle, pose) = ($"{folder}/{Idle}", $"{folder}/emote/b_pose01");
+            places[idle] = new Place(idle, string.Empty, $"{job} battle idle", $"Draw your weapon as {job}. {Reload}", Kind.Battle, true);
+            places[$"{pose}_loop"] = new Place($"{pose}_loop", $"{pose}_start", $"{job} battle pose", $"Draw your weapon as {job}, then type /cpose.", Kind.Battle, true);
+        }
+
         foreach (var (name, command, key, start) in emotes)
         {
             if (!key.StartsWith("emote/", StringComparison.Ordinal) && !key.StartsWith("emote_sp/", StringComparison.Ordinal))
@@ -84,9 +109,15 @@ public static partial class EmoteMover
         return places.Values.OrderBy(p => p.Kind).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
+    private const string Reload = "Not changed yet? Redraw yourself in Penumbra.";
+
+    /// <summary>The one that keeps playing. The file of an idle also has what you do when you get hit, and that one comes first.</summary>
+    private static string MainOf(IReadOnlyList<string> names, string key)
+        => (key.EndsWith(Idle, StringComparison.Ordinal) ? names.FirstOrDefault(n => n.EndsWith("_id0", StringComparison.Ordinal)) : null) ?? names[0];
+
     /// <summary>The name that the game asks for when it plays an emote.</summary>
     public static string NameOf(string key, Func<string, byte[]?> read)
-        => ModMover.AllRaces.OrderBy(r => r.Race).Select(r => read(PapPath(r.Race, key))).OfType<byte[]>().Select(b => PapNames.Of(b)).FirstOrDefault(n => n is { Count: > 0 })?[0] ?? string.Empty;
+        => ModMover.AllRaces.OrderBy(r => r.Race).Select(r => read(PapPath(r.Race, key))).OfType<byte[]>().Select(b => PapNames.Of(b)).FirstOrDefault(n => n is { Count: > 0 }) is { } names ? MainOf(names, key) : string.Empty;
 
     /// <summary>The animations of a mod.</summary>
     public static List<Animation> AnimationsOf(string folder, IReadOnlyList<Place> places)
@@ -400,6 +431,10 @@ public static partial class EmoteMover
             }
         }
 
+        /// <summary>Without the kind of weapon: those share it.</summary>
+        private static string TimelineOf(Place place)
+            => place.Key.StartsWith("bt_", StringComparison.Ordinal) ? place.Key[(place.Key.IndexOf('/') + 1)..] : place.Key;
+
         private static JObject NewOption(string name, string description)
             => new() { ["Id"] = Guid.NewGuid().ToString(), ["Name"] = name, ["Description"] = description, ["Files"] = new JObject(), ["FileSwaps"] = new JObject(), ["Manipulations"] = new JArray() };
 
@@ -436,11 +471,11 @@ public static partial class EmoteMover
                     continue;
 
                 var (to, value) = (path, file);
-                if (path == $"chara/action/{part.On.Key}.tmb" && place != part.On)
+                if (path == $"chara/action/{TimelineOf(part.On)}.tmb" && place != part.On)
                 {
-                    if (Changed(file, part.On, place, true) is not { } timeline)
+                    if (part.On.Resident || place.Resident || Changed(file, part.On, place, true) is not { } timeline)
                         continue;
-                    (to, value) = ($"chara/action/{place.Key}.tmb", timeline);
+                    (to, value) = ($"chara/action/{TimelineOf(place)}.tmb", timeline);
                 }
 
                 files[to] = value;
@@ -502,7 +537,7 @@ public static partial class EmoteMover
             {
                 var path = PapPath(race, key);
                 if (_game!.InGame(path) && _game.Read(path) is { } bytes && PapNames.Of(bytes) is { Count: > 0 } names)
-                    return _names[key] = names[0];
+                    return _names[key] = MainOf(names, key);
             }
 
             return _names[key] = string.Empty;

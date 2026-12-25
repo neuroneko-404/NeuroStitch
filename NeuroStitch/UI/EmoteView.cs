@@ -7,13 +7,13 @@ using NeuroStitch.Features.Sculpt;
 namespace NeuroStitch.UI;
 
 /// <summary>The page where the animations of a mod get a list in Penumbra to pick the idle or dance they play on.</summary>
-public sealed class EmoteView(MergeLive live, SculptLive game, MotionView motion, Logger logger)
+public sealed class EmoteView(MergeLive live, SculptLive game, MotionView motion, PluginConfiguration configuration, Logger logger)
 {
     private sealed record Result(string Folder, string Name, string Problem, List<string> Notes);
 
     private static readonly (EmoteMover.Kind Kind, string Name)[] Kinds =
     [
-        (EmoteMover.Kind.Standing, "Standing idles"), (EmoteMover.Kind.GroundSit, "Sitting on the ground"), (EmoteMover.Kind.ChairSit, "Sitting on a chair"),
+        (EmoteMover.Kind.Standing, "Standing idles"), (EmoteMover.Kind.Battle, "Battle idles"), (EmoteMover.Kind.GroundSit, "Sitting on the ground"), (EmoteMover.Kind.ChairSit, "Sitting on a chair"),
         (EmoteMover.Kind.Doze, "Lying down"), (EmoteMover.Kind.Dance, "Dances"), (EmoteMover.Kind.Other, "Other emotes that keep going"),
     ];
 
@@ -88,9 +88,17 @@ public sealed class EmoteView(MergeLive live, SculptLive game, MotionView motion
     private void DrawList()
     {
         NeuroStyle.Section("Click a mod", "Behind it you see what it plays on.", NeuroStyle.Choice);
+        if (NeuroNews.IsNew(NeuroNews.Battle))
+        {
+            Im.Text("NEW"u8, NeuroStyle.Peach);
+            Im.Line.Same();
+            NeuroStyle.Note("Battle idles, for when your weapon is drawn. And click Mod name or Idle or dance to sort.");
+        }
+
         DrawKinds();
         Im.Item.SetNextWidthFull();
         Im.Input.Text("##searchemote"u8, ref _search, "Search a mod, idle or dance..."u8, maxLength: 64);
+        DrawSort();
         using var list = Im.Child.Begin("emotelist"u8, new Vector2(0, MathF.Max(200f * ImGuiHelpers.GlobalScale, Im.ContentRegion.Available.Y)), true);
         if (list)
             DrawFound();
@@ -246,9 +254,7 @@ public sealed class EmoteView(MergeLive live, SculptLive game, MotionView motion
 
     private void DrawFound()
     {
-        var search = _search.Trim();
-        var shown = (_every ? _everything : _found).Where(f => (_kind == null || f.Uses.Any(p => p.Kind == _kind))
-            && (f.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || f.Uses.Any(p => p.Name.Contains(search, StringComparison.OrdinalIgnoreCase)))).ToList();
+        var shown = Shown();
         if (shown.Count == 0)
         {
             NeuroStyle.Note(_finding != null && !_searched ? "Looking through your mods..." : "Nothing found. Try another word, or press Every mod.");
@@ -278,6 +284,59 @@ public sealed class EmoteView(MergeLive live, SculptLive game, MotionView motion
             DrawRow(mod);
     }
 
+    private List<EmoteMover.Found> _sorted = [];
+    private object? _sortedFor;
+
+    /// <summary>What fits the filter and the search, in the order that was picked. Only made again when one of those changed.</summary>
+    private List<EmoteMover.Found> Shown()
+    {
+        var (from, search, ui) = (_every ? _everything : _found, _search.Trim(), configuration.UISettings);
+        var asked = (from, search, _kind, ui.EmotesByUse, ui.EmotesTurned);
+        if (asked.Equals(_sortedFor))
+            return _sorted;
+
+        _sortedFor = asked;
+        var fits = from.Where(f => (_kind == null || f.Uses.Any(p => p.Kind == _kind))
+            && (f.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || f.Uses.Any(p => p.Name.Contains(search, StringComparison.OrdinalIgnoreCase))));
+        return _sorted = Sort(fits, _kind, ui.EmotesByUse, ui.EmotesTurned);
+    }
+
+    /// <param name="kind">Only these count for the order, or null for all.</param>
+    /// <param name="byUse">By the first thing a mod plays on, and those without anything at the end. If not, by name.</param>
+    public static List<EmoteMover.Found> Sort(IEnumerable<EmoteMover.Found> mods, EmoteMover.Kind? kind, bool byUse, bool turned)
+    {
+        var names = StringComparer.OrdinalIgnoreCase;
+        if (!byUse)
+            return (turned ? mods.OrderByDescending(f => f.Name, names) : mods.OrderBy(f => f.Name, names)).ThenBy(f => f.Folder, names).ToList();
+
+        // The same ones as behind its name on the screen: what is picked now, and else everything.
+        var keyed = mods.Select(f => (Mod: f, Use: (f.On ? f.Now : f.Uses).Where(p => kind == null || p.Kind == kind).OrderBy(p => p.Kind).ThenBy(p => p.Name, names).FirstOrDefault())).ToList();
+        var used = keyed.Where(k => k.Use != null);
+        return (turned ? used.OrderByDescending(k => k.Use!.Kind).ThenByDescending(k => k.Use!.Name, names) : used.OrderBy(k => k.Use!.Kind).ThenBy(k => k.Use!.Name, names))
+            .ThenBy(k => k.Mod.Name, names).Concat(keyed.Where(k => k.Use == null).OrderBy(k => k.Mod.Name, names)).Select(k => k.Mod).ToList();
+    }
+
+    /// <summary>The names of the two columns. A click sorts by that one, and another click turns it around.</summary>
+    private void DrawSort()
+    {
+        var ui = configuration.UISettings;
+        var size = new Vector2(MathF.Max(1f, MathF.Floor((Im.ContentRegion.Available.X - Im.Style.ItemSpacing.X) * 0.45f)), 0);
+        Column("Mod name", "sortname", false, size);
+        Im.Line.Same();
+        Column("Idle or dance", "sortuse", true, new Vector2(MathF.Max(1f, Im.ContentRegion.Available.X), 0));
+
+        void Column(string name, string id, bool byUse, Vector2 wide)
+        {
+            var picked = ui.EmotesByUse == byUse;
+            if (NeuroStyle.Button(picked ? $"{name}  ({(ui.EmotesTurned ? "Z-A" : "A-Z")})" : name, id, picked ? NeuroStyle.Selected : NeuroStyle.Choice, wide))
+            {
+                (ui.EmotesByUse, ui.EmotesTurned) = (byUse, picked && !ui.EmotesTurned);
+                configuration.Save();
+            }
+            CtrlHelper.AddHoverText(picked ? "The list is sorted by this. Click to turn it around." : byUse ? "Click to sort by what the mods play on." : "Click to sort by the names of the mods.");
+        }
+    }
+
     /// <summary>The name of a mod, and behind it what it plays on.</summary>
     private void DrawRow(EmoteMover.Found mod)
     {
@@ -291,6 +350,9 @@ public sealed class EmoteView(MergeLive live, SculptLive game, MotionView motion
 
         // An option can be off, and then nothing of the mod plays.
         var uses = mod.On ? mod.Now : mod.Uses;
+        // What the list is about now comes first, or it looks as if the order is wrong.
+        if (_kind != null)
+            uses = uses.OrderBy(p => p.Kind != _kind).ToList();
         if (Im.Item.Hovered())
             CtrlHelper.AddHoverText(mod.Uses.Count == 0 ? $"{mod.Name}\n\nNo idle, dance or emote was found in it. You can still pick it." : $"{mod.Name}\n\n{(mod.On ? $"Plays now on: {(mod.Now.Count > 0 ? Names(mod.Now) : "nothing, with these options")}\n\n" : string.Empty)}Made for: {Names(mod.Uses)}");
 
