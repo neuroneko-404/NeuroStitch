@@ -177,11 +177,11 @@ public sealed partial class LookPainter(Func<string, byte[]?> read, ushort race,
         var mask = Texture(ShpkFile.MaskSamplerId);
         var diffuse = Texture(ShpkFile.DiffuseSamplerId);
         if (shader.StartsWith("skin", StringComparison.Ordinal))
-            return [Skin(diffuse, normal, mask, slot == 11)];
+            return [Skin(diffuse, normal, mask, slot == 11, material.ShaderPackage.ShaderKeys.Any(k => k is { Key: 0x380CAED0, Value: 0x72E697CD }) ? GlowOf(material) : default)];
         if (shader.StartsWith("hair", StringComparison.Ordinal))
             return [Hair(material, normal, mask)];
         if (shader.StartsWith("iris", StringComparison.Ordinal))
-            return diffuse == null ? null : [Iris(diffuse, normal, mask, colors.RightEye), Iris(diffuse, normal, mask, colors.LeftEye)];
+            return diffuse == null ? null : [Iris(diffuse, normal, mask, colors.RightEye, GlowOf(material)), Iris(diffuse, normal, mask, colors.LeftEye, GlowOf(material))];
         if (shader.StartsWith("charactertattoo", StringComparison.Ordinal))
             return normal == null ? null : [Bake(normal, null, null, (_, n, _) => new Paint.Spot(new Vector4(colors.Feature, n.W), default, 0f, 0.5f, 0f, default))];
         return Cloth(material, diffuse, normal, mask, Texture(ShpkFile.IndexSamplerId), Texture(MovingSampler), slot, number) is { } cloth ? [cloth] : null;
@@ -211,17 +211,35 @@ public sealed partial class LookPainter(Func<string, byte[]?> read, ushort race,
     private static Vector2 BumpOf(Vector4 normal)
         => new(normal.X * 2f - 1f, 1f - normal.Y * 2f);
 
+    /// <summary>The color a material glows in, if it says one. A color that is brighter than the picture can show keeps its tone.</summary>
+    private static Vector3 GlowOf(MtrlFile material)
+    {
+        // The game calls it g_EmissiveColor.
+        var at = material.FindConstant(0x38A64362);
+        if (at < 0 || material.GetConstantValue<float>(material.ShaderPackage.Constants[at]) is not { Length: >= 3 } values)
+            return default;
+
+        var glow = Vector3.Abs(new Vector3(values[0], values[1], values[2]));
+        return float.IsFinite(glow.X + glow.Y + glow.Z) ? glow / MathF.Max(1f, MathF.Max(glow.X, MathF.Max(glow.Y, glow.Z))) : default;
+    }
+
+    /// <summary>Light of its own outshines the color below it. Without this, a white eye with a yellow glow would stay white.</summary>
+    private static Vector3 Below(Vector3 color, Vector3 glow)
+        => color * (1f - 0.85f * MathF.Min(1f, MathF.Max(glow.X, MathF.Max(glow.Y, glow.Z))));
+
     /// <summary>Skin: blue of the normal texture is where the skin color goes, and on a face its alpha is where the lips are.</summary>
-    private Paint Skin(Pixels? diffuse, Pixels? normal, Pixels? mask, bool isFace)
+    /// <param name="glow">The color of what glows, such as tattoos. Only skin made for it has that, and then the alpha of the normal texture says where.</param>
+    private Paint Skin(Pixels? diffuse, Pixels? normal, Pixels? mask, bool isFace, Vector3 glow)
         => Bake(normal, mask, diffuse, (d, n, m) =>
         {
             var color = new Vector3(d.X, d.Y, d.Z) * Vector3.Lerp(Vector3.One, colors.Skin, n.Z);
             var smooth = 1f - m.Y;
-            if (isFace)
+            var light = glow * n.W;
+            if (isFace && glow == default)
                 color = Vector3.Lerp(color, new Vector3(colors.Lips.X, colors.Lips.Y, colors.Lips.Z), Math.Clamp(colors.Lips.W * n.W, 0f, 1f));
             if (isWet)
                 smooth = MathF.Max(smooth, 0.85f);
-            return new Paint.Spot(new Vector4(color, isFace ? d.W : 1f), BumpOf(n), isWet ? MathF.Max(m.X, 0.8f) : m.X * 0.55f, smooth, 0f, default);
+            return new Paint.Spot(new Vector4(Below(color, light), isFace ? d.W : 1f), BumpOf(n), isWet ? MathF.Max(m.X, 0.8f) : m.X * 0.55f, smooth, 0f, light);
         }, true);
 
     /// <summary>Hair, fur, brows and lashes: blue of the normal texture is where the highlights go. On a face those have the color of tattoos.</summary>
@@ -236,9 +254,14 @@ public sealed partial class LookPainter(Func<string, byte[]?> read, ushort race,
         return HairOf(normal, mask, isFace) ?? throw new InvalidDataException("Hair without a normal texture");
     }
 
-    /// <summary>Eyes: blue of the mask is the iris, which gets the eye color.</summary>
-    private static Paint Iris(Pixels diffuse, Pixels? normal, Pixels? mask, Vector3 eye)
-        => Bake(normal, mask, diffuse, (d, n, m) => new Paint.Spot(new Vector4(new Vector3(d.X, d.Y, d.Z) * Vector3.Lerp(Vector3.One, eye, mask == null ? 0f : m.Z), 1f), BumpOf(n), 0.9f, 0.95f, 0f, default));
+    /// <summary>Eyes: blue of the mask is the iris, which gets the eye color. Red of the mask is what glows.</summary>
+    private static Paint Iris(Pixels diffuse, Pixels? normal, Pixels? mask, Vector3 eye, Vector3 glow)
+        => Bake(normal, mask, diffuse, (d, n, m) =>
+        {
+            var light = mask == null ? default : glow * m.X;
+            var color = new Vector3(d.X, d.Y, d.Z) * Vector3.Lerp(Vector3.One, eye, mask == null ? 0f : m.Z);
+            return new Paint.Spot(new Vector4(Below(color, light), 1f), BumpOf(n), 0.9f, 0.95f, 0f, light);
+        });
 
     /// <summary>Clothes: a texture says which row of a table of colors every place has. Dyes change those rows.</summary>
     private Paint? Cloth(MtrlFile material, Pixels? diffuse, Pixels? normal, Pixels? mask, Pixels? index, Pixels? moving, int slot, int number)

@@ -80,6 +80,8 @@ public sealed class PosedPicture<TMarks>(string name) : IDisposable where TMarks
             if (_forget)
                 Clear(_shown);
             _forget = false;
+            // The graphics card always draws the nice picture, so it is not drawn a second time.
+            _askedFine |= _shown.Rasterizer.OnCard;
         }
 
         if (_drawing != null || _shown.Image != null && key == _askedKey && _askedFine || _askedAt != 0 && Stopwatch.GetElapsedTime(_askedAt).TotalSeconds < 1d / MaxPictures)
@@ -155,7 +157,7 @@ public sealed class PosedPicture<TMarks>(string name) : IDisposable where TMarks
 
         IDalamudTextureWrap Paint(MeshRasterizer rasterizer, bool smooth)
         {
-            rasterizer.Render(scene.Width, scene.Height, _drawn, null, _looks, _tints, scene.Look > 0, smooth, quick, size);
+            rasterizer.Render(scene.Width, scene.Height, _drawn, null, _looks, _tints, scene.Look > 0, smooth, quick, size, true);
             return textures.CreateFromRaw(RawImageSpecification.Rgba32(rasterizer.Width, rasterizer.Height), rasterizer.Pixels, name);
         }
     }

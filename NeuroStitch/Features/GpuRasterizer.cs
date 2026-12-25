@@ -43,6 +43,15 @@ public static unsafe class GpuRasterizer
     /// <summary>Triangles after each other that are drawn the same way.</summary>
     public record struct Run(Kind Kind, int Start, int Count, int BaseCorner, Paint? Paint, SeeThrough? Thin, Vector3 Tint, float Dark, bool Round, bool Fur, bool Lines, bool Toned, bool Marked = false);
 
+    /// <summary>Which triangles are drawn, and how. Once drawn it stays on the card, so give a new one, or raise the version, when it changes.</summary>
+    public sealed class Plan
+    {
+        public int[] Indices = [];
+        public int Count;
+        public int Version;
+        public readonly List<Run> Runs = [];
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct Settings
     {
@@ -68,6 +77,13 @@ public static unsafe class GpuRasterizer
     private static ID3D11InputLayout* _layout;
     private static ID3D11Buffer* _corners, _indices, _settings;
     private static int _cornerRoom, _indexRoom;
+
+    // The triangles that are on the card now. Weakly held, as they belong to who draws.
+    private static readonly WeakReference<Plan?> Kept = new(null);
+    private static int _keptVersion;
+
+    // The caller is writing its corners. What goes wrong there is not the fault of the card.
+    private static bool _filling;
     private static ID3D11RasterizerState* _bothSides;
     private static ID3D11DepthStencilState* _nearest, _noDepth;
     private static ID3D11SamplerState* _blend, _point, _clamp;
@@ -137,9 +153,10 @@ public static unsafe class GpuRasterizer
     /// Draws the runs and puts the picture and its depths into the two arrays, each of width times height.
     /// False if the card can not do it, and then the processor has to.
     /// </summary>
-    /// <param name="corners">All corners of all models, already in dots of the large picture.</param>
-    public static bool Draw(int width, int height, int fine, Corner[] corners, int cornerCount, int[] indices, int indexCount, List<Run> runs,
-        uint[] pixels, float[] depths)
+    /// <param name="cornerCount">How many corners all models have together.</param>
+    /// <param name="fill">Writes all corners to the place it gets, already in dots of the large picture. That is memory of the card: only write, never read.</param>
+    /// <param name="depths">Null if nobody needs them.</param>
+    public static bool Draw(int width, int height, int fine, int cornerCount, Action<nint> fill, Plan plan, uint[] pixels, float[]? depths)
     {
         lock (Lock)
         {
@@ -150,20 +167,24 @@ public static unsafe class GpuRasterizer
             {
                 Start();
                 Resize(width, height, fine);
-                Upload(corners, cornerCount, indices, indexCount);
-                DrawRuns(runs);
+                Upload(cornerCount, fill, plan);
+                DrawRuns(plan.Runs);
                 if (fine > 1)
                     MakeSmaller();
                 ReadBack(pixels, depths);
                 _usedAt = Environment.TickCount64;
                 return true;
             }
-            catch (Exception e)
+            catch (Exception e) when (!_filling)
             {
                 Failure = e.Message;
                 Release();
                 Failed?.Invoke(e);
                 return false;
+            }
+            finally
+            {
+                _filling = false;
             }
         }
     }
@@ -367,14 +388,32 @@ public static unsafe class GpuRasterizer
         buffer = made;
     }
 
-    private static void Upload(Corner[] corners, int cornerCount, int[] indices, int indexCount)
+    /// <summary>Lets the caller write the corners, and takes over the triangles if those are not on the card yet.</summary>
+    private static void Upload(int cornerCount, Action<nint> fill, Plan plan)
     {
         Grow(ref _corners, ref _cornerRoom, cornerCount, sizeof(Corner), D3D11_BIND_FLAG.D3D11_BIND_VERTEX_BUFFER);
-        Grow(ref _indices, ref _indexRoom, indexCount, sizeof(int), D3D11_BIND_FLAG.D3D11_BIND_INDEX_BUFFER);
-        fixed (Corner* from = corners)
-            Fill(_corners, from, (long)cornerCount * sizeof(Corner));
-        fixed (int* from = indices)
-            Fill(_indices, from, (long)indexCount * sizeof(int));
+        D3D11_MAPPED_SUBRESOURCE to;
+        Check(_context->Map((ID3D11Resource*)_corners, 0, D3D11_MAP.D3D11_MAP_WRITE_DISCARD, 0, &to), "take new data");
+        try
+        {
+            _filling = true;
+            fill((nint)to.pData);
+            _filling = false;
+        }
+        finally
+        {
+            _context->Unmap((ID3D11Resource*)_corners, 0);
+        }
+
+        if (_indices != null && Kept.TryGetTarget(out var kept) && kept == plan && _keptVersion == plan.Version)
+            return;
+
+        Kept.SetTarget(null);
+        Grow(ref _indices, ref _indexRoom, plan.Count, sizeof(int), D3D11_BIND_FLAG.D3D11_BIND_INDEX_BUFFER);
+        fixed (int* from = plan.Indices)
+            Fill(_indices, from, (long)plan.Count * sizeof(int));
+        Kept.SetTarget(plan);
+        _keptVersion = plan.Version;
     }
 
     /// <summary>Puts a texture on the card with all its smaller sizes.</summary>
@@ -541,13 +580,18 @@ public static unsafe class GpuRasterizer
         _context->PSSetShaderResources(5, 2, views);
     }
 
-    private static void ReadBack(uint[] pixels, float[] depths)
+    /// <summary>Gets the finished picture back from the card, and its depths if somebody needs those.</summary>
+    private static void ReadBack(uint[] pixels, float[]? depths)
     {
         _context->OMSetRenderTargets(0, null, null);
         _context->CopyResource((ID3D11Resource*)_readColor.Texture, (ID3D11Resource*)(_fine > 1 ? _smallColor : _color).Texture);
-        _context->CopyResource((ID3D11Resource*)_readDepth.Texture, (ID3D11Resource*)(_fine > 1 ? _smallDepth : _depth).Texture);
+        if (depths != null)
+            _context->CopyResource((ID3D11Resource*)_readDepth.Texture, (ID3D11Resource*)(_fine > 1 ? _smallDepth : _depth).Texture);
         fixed (uint* to = pixels)
             Copy(_readColor.Texture, (byte*)to);
+        if (depths == null)
+            return;
+
         fixed (float* to = depths)
             Copy(_readDepth.Texture, (byte*)to);
     }
@@ -608,6 +652,7 @@ public static unsafe class GpuRasterizer
         ReleaseTargets();
         Release(ref _corners);
         Release(ref _indices);
+        Kept.SetTarget(null);
         Release(ref _settings);
         (_cornerRoom, _indexRoom) = (0, 0);
         Release(ref _vertex);

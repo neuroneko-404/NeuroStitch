@@ -64,11 +64,12 @@ public sealed partial class MeshRasterizer
     /// <param name="fine">Four dots for every pixel, so thin hair and the edges have no steps. Takes longer.</param>
     /// <param name="quick">Dots of the same triangle in one pixel share their color. For real colors, while the view is turned.</param>
     /// <param name="size">Makes the picture itself smaller than asked, to be quicker: see <see cref="QuickSize"/>. <see cref="Width"/> and <see cref="Height"/> say how large it got.</param>
+    /// <param name="onlySeen">Nobody asks for <see cref="DepthAt"/> afterwards, and models keep their lists of triangles. That saves the graphics card work.</param>
     /// <param name="facets">Show every triangle flat and with its edges, and without what is see-through.</param>
-    public void Render(int width, int height, IReadOnlyList<(Vector3[] Corners, int[] Indices)> meshes, Vector3[]? colors = null, IReadOnlyList<ViewerModelPart?>? parts = null, IReadOnlyList<Vector3>? tints = null, bool facets = false, bool fine = true, bool quick = false, float size = 1f)
+    public void Render(int width, int height, IReadOnlyList<(Vector3[] Corners, int[] Indices)> meshes, Vector3[]? colors = null, IReadOnlyList<ViewerModelPart?>? parts = null, IReadOnlyList<Vector3>? tints = null, bool facets = false, bool fine = true, bool quick = false, float size = 1f, bool onlySeen = false)
     {
         _onCard = false;
-        if (GpuRasterizer.Usable && DrawOnCard(width, height, meshes, colors, parts, tints, facets))
+        if (GpuRasterizer.Usable && DrawOnCard(width, height, meshes, colors, parts, tints, facets, onlySeen))
             return;
 
         (width, height) = (Math.Max(1, (int)MathF.Round(width * size)), Math.Max(1, (int)MathF.Round(height * size)));
