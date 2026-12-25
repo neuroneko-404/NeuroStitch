@@ -22,6 +22,9 @@ public sealed partial class ClothesView
 
         /// <summary>How many pixels the picture has for each one on the screen. Fewer during a stroke, so the skin keeps up with the mouse.</summary>
         public float Detail = 1f;
+
+        /// <summary>How much smaller it was made to be quick enough while the view turns in full color.</summary>
+        public float Size = 1f;
     }
 
     /// <summary>A copy of places that change while brushes are used. Only copied again when they did.</summary>
@@ -268,9 +271,9 @@ public sealed partial class ClothesView
         var scene = MakeScene(mesh, target, width, height, detail, view, brush, toViewer, still);
         var canvas = _nextCanvas;
         // A stroke has to keep up with the mouse. When nothing moved since the last picture, there is time for a fine one.
-        // Real colors have a quicker way that looks nearly the same, so those do not get rough while they turn.
+        // Real colors have a quicker way that looks nearly the same, and get a little softer if that is still too slow.
         var quick = scene.InColor && key != _askedKey;
-        var fine = !_painting && (quick ? MeshRasterizer.QuickFits(45) : key == _askedKey || MeshRasterizer.FineFits(18));
+        var fine = !_painting && (quick || key == _askedKey || MeshRasterizer.FineFits(18));
         _askedFine = fine && !quick || _painting;
         (_askedKey, _askedAt) = (key, Stopwatch.GetTimestamp());
         _drawing = Task.Run(() => Draw(scene, canvas, fine, quick));
@@ -443,8 +446,9 @@ public sealed partial class ClothesView
             _looks.Add(null);
         if (scene.InColor)
             _seams.Join(_looks.OfType<ViewerModelPart>().Distinct().ToList());
-        canvas.Rasterizer.Render(scene.Width, scene.Height, _drawn, _colors, _looks, facets: look > 0, fine: fine, quick: quick);
-        canvas.Image = _textures.CreateFromRaw(RawImageSpecification.Rgba32(scene.Width, scene.Height), canvas.Rasterizer.Pixels, "SculptViewer");
+        canvas.Size = quick ? MeshRasterizer.QuickSize(scene.Width, scene.Height, 40) : 1f;
+        canvas.Rasterizer.Render(scene.Width, scene.Height, _drawn, _colors, _looks, facets: look > 0, fine: fine, quick: quick, size: canvas.Size);
+        canvas.Image = _textures.CreateFromRaw(RawImageSpecification.Rgba32(canvas.Rasterizer.Width, canvas.Rasterizer.Height), canvas.Rasterizer.Pixels, "SculptViewer");
         (canvas.View, canvas.Detail) = (view, scene.Detail);
     }
 

@@ -799,7 +799,7 @@ public sealed partial class ClothesView : IDisposable
         if (FrameNow(mesh) is { } circle)
             BodyGuide.DrawFrame(circle, Project);
         if (_canvas.Image is { } image)
-            Im.Window.DrawList.Image(image.Id, min, min + new Vector2(_canvas.Rasterizer.Width, _canvas.Rasterizer.Height) / _canvas.Detail);
+            Im.Window.DrawList.Image(image.Id, min, min + new Vector2(_canvas.Rasterizer.Width, _canvas.Rasterizer.Height) / (_canvas.Detail * _canvas.Size));
 
         if (Settings.ShowRuler)
             Guide.DrawRuler(mesh, StillNow(), min, max, Project, _scale, _live.OwnSize, _pitch, mouse, hovered && !_turning && !_painting && !overGizmo);

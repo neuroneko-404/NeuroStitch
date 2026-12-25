@@ -29,6 +29,9 @@ public sealed class PosedPicture<TMarks>(string name) : IDisposable where TMarks
         public MeshRasterizer? BehindRasterizer;
         public IDalamudTextureWrap? Behind;
         public TMarks? Marks;
+
+        // How large it is shown. The picture itself can be smaller.
+        public Vector2 Size;
     }
 
     /// <summary>One picture for every frame up to this many a second. More are not seen, and only take power from the game.</summary>
@@ -84,9 +87,9 @@ public sealed class PosedPicture<TMarks>(string name) : IDisposable where TMarks
 
         var (wanted, canvas) = (scene(), _next);
         // Turning the view has to feel quick. When only the character moves, or nothing at all, there is more time.
-        // Real colors have a quicker way that looks nearly the same, so those do not get rough while they turn.
+        // Real colors have a quicker way that looks nearly the same, and get a little softer if that is still too slow. So those are never rough.
         var quick = key != _askedKey && wanted.Look == 0 && wanted.Parts.Any(p => p.Paints != null);
-        var fine = quick ? MeshRasterizer.QuickFits(45) : key == _askedKey || MeshRasterizer.FineFits(wanted.View == _askedView ? 60 : 18);
+        var fine = quick || key == _askedKey || MeshRasterizer.FineFits(wanted.View == _askedView ? 60 : 18);
         _askedFine = fine && !quick;
         _askedView = wanted.View;
         (_askedKey, _askedAt) = (key, Stopwatch.GetTimestamp());
@@ -96,9 +99,9 @@ public sealed class PosedPicture<TMarks>(string name) : IDisposable where TMarks
     public void Show(Vector2 min)
     {
         if (_shown.Behind is { } behind)
-            Im.Window.DrawList.Image(behind.Id, min, min + new Vector2(_shown.Rasterizer.Width, _shown.Rasterizer.Height), Vector2.Zero, Vector2.One, new Rgba32(255, 255, 255, 80));
+            Im.Window.DrawList.Image(behind.Id, min, min + _shown.Size, Vector2.Zero, Vector2.One, new Rgba32(255, 255, 255, 80));
         if (_shown.Image is { } image)
-            Im.Window.DrawList.Image(image.Id, min, min + new Vector2(_shown.Rasterizer.Width, _shown.Rasterizer.Height));
+            Im.Window.DrawList.Image(image.Id, min, min + _shown.Size);
     }
 
     /// <summary>Lets go of everything, for when nobody looks at it.</summary>
@@ -135,6 +138,7 @@ public sealed class PosedPicture<TMarks>(string name) : IDisposable where TMarks
     /// <summary>Poses and draws all models. Runs in the background, so it only uses the copies in the scene.</summary>
     private void Draw(ITextureProvider textures, Scene scene, Canvas canvas, bool fine, bool quick)
     {
+        var size = quick ? MeshRasterizer.QuickSize(scene.Width, scene.Height, 40) : 1f;
         // First, as both use the same models.
         if (scene.Behind is { } behind)
         {
@@ -147,11 +151,12 @@ public sealed class PosedPicture<TMarks>(string name) : IDisposable where TMarks
         Pose(scene, scene.Skins);
         canvas.Image = Paint(canvas.Rasterizer, fine);
         canvas.Marks = scene.Marks;
+        canvas.Size = new Vector2(scene.Width, scene.Height);
 
         IDalamudTextureWrap Paint(MeshRasterizer rasterizer, bool smooth)
         {
-            rasterizer.Render(scene.Width, scene.Height, _drawn, null, _looks, _tints, scene.Look > 0, smooth, quick);
-            return textures.CreateFromRaw(RawImageSpecification.Rgba32(scene.Width, scene.Height), rasterizer.Pixels, name);
+            rasterizer.Render(scene.Width, scene.Height, _drawn, null, _looks, _tints, scene.Look > 0, smooth, quick, size);
+            return textures.CreateFromRaw(RawImageSpecification.Rgba32(rasterizer.Width, rasterizer.Height), rasterizer.Pixels, name);
         }
     }
 

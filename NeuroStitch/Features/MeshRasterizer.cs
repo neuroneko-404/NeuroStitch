@@ -23,6 +23,9 @@ public sealed class MeshRasterizer
 
     // How many dots are drawn next to each other for every pixel, and the size of the picture in those dots.
     private int _fine = 1;
+
+    // How many dots a pixel of the asked picture is wide. Not the same as the last one if the picture is made smaller.
+    private float _dots = 1f;
     private bool _quick;
     private int _wide;
     private int _high;
@@ -34,12 +37,15 @@ public sealed class MeshRasterizer
     public static bool FineFits(double most)
         => Volatile.Read(ref _fineTime) < most || Environment.TickCount64 - Volatile.Read(ref _fineAt) > 15000;
 
+    // For every pixel, as a quick picture is not always equally large.
     private static double _quickTime;
-    private static long _quickAt;
 
-    /// <summary>The same for a quick picture with four dots for every pixel.</summary>
-    public static bool QuickFits(double most)
-        => Volatile.Read(ref _quickTime) < most || Environment.TickCount64 - Volatile.Read(ref _quickAt) > 15000;
+    /// <summary>
+    /// How large a quick picture can be to be done in this time, in ms: 1 for its full size, down to 0.6.
+    /// Shown as large as before it is only a little softer. With fewer dots for every pixel, hair would get steps, and that is seen much more.
+    /// </summary>
+    public static float QuickSize(int width, int height, double most)
+        => Volatile.Read(ref _quickTime) * width * height is > 0 and var time && Math.Sqrt(most / time) is < 0.95 and var size ? (float)Math.Max(size, 0.6) : 1f;
 
     public int Width { get; private set; }
     public int Height { get; private set; }
@@ -53,13 +59,16 @@ public sealed class MeshRasterizer
     /// <param name="tints">A color (0 to 1) to mix into every mesh, or zero to leave it grey.</param>
     /// <param name="fine">Four dots for every pixel, so thin hair and the edges have no steps. Takes longer.</param>
     /// <param name="quick">Dots of the same triangle in one pixel share their color. For real colors, while the view is turned.</param>
+    /// <param name="size">Makes the picture itself smaller than asked, to be quicker: see <see cref="QuickSize"/>. <see cref="Width"/> and <see cref="Height"/> say how large it got.</param>
     /// <param name="facets">Show every triangle flat and with its edges, and without what is see-through.</param>
-    public void Render(int width, int height, IReadOnlyList<(Vector3[] Corners, int[] Indices)> meshes, Vector3[]? colors = null, IReadOnlyList<ViewerModelPart?>? parts = null, IReadOnlyList<Vector3>? tints = null, bool facets = false, bool fine = true, bool quick = false)
+    public void Render(int width, int height, IReadOnlyList<(Vector3[] Corners, int[] Indices)> meshes, Vector3[]? colors = null, IReadOnlyList<ViewerModelPart?>? parts = null, IReadOnlyList<Vector3>? tints = null, bool facets = false, bool fine = true, bool quick = false, float size = 1f)
     {
+        (width, height) = (Math.Max(1, (int)MathF.Round(width * size)), Math.Max(1, (int)MathF.Round(height * size)));
         Width = width;
         Height = height;
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         _fine = fine ? 2 : 1;
+        _dots = _fine * size;
         (_wide, _high) = (width * _fine, height * _fine);
         (width, height) = (_wide, _high);
         if (_pixels.Length < width * height)
@@ -147,8 +156,8 @@ public sealed class MeshRasterizer
         if (quick)
         {
             var last = Volatile.Read(ref _quickTime);
+            took /= Width * Height;
             Volatile.Write(ref _quickTime, last == 0 ? took : last + (took - last) * 0.3);
-            Volatile.Write(ref _quickAt, Environment.TickCount64);
             return;
         }
 
@@ -228,7 +237,7 @@ public sealed class MeshRasterizer
             for (var n = 0; n < count; n++)
             {
                 var t = (bin.From + n) * 3;
-                var (a, b, c) = (corners[indices[t]] * _fine, corners[indices[t + 1]] * _fine, corners[indices[t + 2]] * _fine);
+                var (a, b, c) = (corners[indices[t]] * _dots, corners[indices[t + 1]] * _dots, corners[indices[t + 2]] * _dots);
                 var (low, high) = (MathF.Min(a.Y, MathF.Min(b.Y, c.Y)), MathF.Max(a.Y, MathF.Max(b.Y, c.Y)));
                 var (left, right) = (MathF.Min(a.X, MathF.Min(b.X, c.X)), MathF.Max(a.X, MathF.Max(b.X, c.X)));
                 // Two pixels of room for rounding. Outside of the picture, broken, or so small that it lies between the middles of the pixels,
@@ -260,7 +269,7 @@ public sealed class MeshRasterizer
 
     /// <summary>The depth of the nearest surface at a pixel, or null if there is nothing there.</summary>
     public float? DepthAt(int x, int y)
-        => x >= 0 && y >= 0 && x < Width && y < Height && _depths[y * _fine * _wide + x * _fine] is var depth && float.IsFinite(depth) ? depth / _fine : null;
+        => x >= 0 && y >= 0 && (int)(x * _dots) < _wide && (int)(y * _dots) < _high && _depths[(int)(y * _dots) * _wide + (int)(x * _dots)] is var depth && float.IsFinite(depth) ? depth / _dots : null;
 
     private static uint Pack(Vector3 color)
     {
@@ -387,7 +396,7 @@ public sealed class MeshRasterizer
     /// <param name="owner">Only remember that this triangle is there, by this number, and leave its color for <see cref="ColorOwners"/>. 0 to color it right away.</param>
     private void DrawPainted(Vector3 a, Vector3 b, Vector3 c, (Vector2 A, Vector2 B, Vector2 C) place, (Vector3 A, Vector3 B, Vector3 C) facing, Paint paint, Vector3 tint, int top, int bottom, uint owner)
     {
-        (a, b, c) = (a * _fine, b * _fine, c * _fine);
+        (a, b, c) = (a * _dots, b * _dots, c * _dots);
         var low = Vector3.Min(a, Vector3.Min(b, c));
         var high = Vector3.Max(a, Vector3.Max(b, c));
         // Written so that broken (NaN) corners are skipped too.
@@ -500,7 +509,7 @@ public sealed class MeshRasterizer
             var (mesh, start) = ((int)(owner >> 24) - 1, (int)(owner & 0xFFFFFF) * 3);
             var ((corners, indices), part) = (meshes[mesh], parts[mesh]!);
             var (a, b, c) = (indices[start], indices[start + 1], indices[start + 2]);
-            return new Surface(corners[a] * _fine, corners[b] * _fine, corners[c] * _fine, (part.Texture[a], part.Texture[b], part.Texture[c]),
+            return new Surface(corners[a] * _dots, corners[b] * _dots, corners[c] * _dots, (part.Texture[a], part.Texture[b], part.Texture[c]),
                 (part.Facing[a], part.Facing[b], part.Facing[c]), part.Paints![a]!, MarkOf(part, a, b, c, tints?[mesh] ?? default), _fine * _fine * 0.6f);
         }
     }
@@ -508,7 +517,7 @@ public sealed class MeshRasterizer
     /// <summary>Draws one triangle, only in the rows from top to bottom. A pixel only changes when this is closer than what is there.</summary>
     private void DrawTriangle(Vector3 a, Vector3 b, Vector3 c, int top, int bottom, bool colored = false, Vector3 colorA = default, Vector3 colorB = default, Vector3 colorC = default, bool eye = false, SeeThrough? thin = null, float dark = 1f, Vector3 light = default, Vector3 tint = default, Vector3 toneA = default, Vector3 toneB = default, Vector3 toneC = default, bool lines = false)
     {
-        (a, b, c) = (a * _fine, b * _fine, c * _fine);
+        (a, b, c) = (a * _dots, b * _dots, c * _dots);
         var low = Vector3.Min(a, Vector3.Min(b, c));
         var high = Vector3.Max(a, Vector3.Max(b, c));
         // Written so that broken (NaN) corners are skipped too.
