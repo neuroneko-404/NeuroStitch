@@ -308,15 +308,17 @@ public sealed partial class ClothesView
         }
 
         var pieces = new List<ScenePiece>();
+        var givers = SkinGivers();
         for (var i = 0; i < worn.Count; i++)
         {
             var piece = worn[i];
-            var replaces = ReplacesSkin(piece);
+            var replaces = givers.Contains(piece);
             pieces.Add(new ScenePiece(piece, CopyOf(piece).Take(piece), _pieceIndices[i], piece.Shown, piece.Item.Hidden.Contains(piece.Key), piece == _piece && _shaping, piece == _piece,
                 piece == _lit.Piece ? _partMode && !_hiding && _lit.Part >= 0 ? piece.PlacesOf([(_lit.Part, _litObject)]) : piece.PlacesOf(_lit.Part) : _lit == default && _partMode && _moveSet.Length > 0 && piece == _piece ? piece.PlacesOf(_moveSet) : null)
             {
                 Skin = replaces ? CopyOf(piece.Shape).Take(piece.Shape) : null,
-                Place = replaces ? piece.Place : null,
+                // Moved shoes and gloves take their feet and hands along. A chest or hips stay where the body is.
+                Place = !replaces ? null : ReplacedBy(piece.Key) is "sho" or "glv" ? piece.Place : SculptPlace.At(piece.Middle),
             });
         }
 
@@ -333,7 +335,7 @@ public sealed partial class ClothesView
             Protecting = _tool == SculptTool.Protect,
             Mirror = Settings.Mirror,
             Shown = _shown,
-            Replaced = worn.Where(ReplacesSkin).Select(p => ReplacedBy(p.Key)).ToHashSet(),
+            Replaced = givers.Select(p => ReplacedBy(p.Key)).ToHashSet(),
             // Hair, a tail or ears from a mod are shown instead of your own, so they are not there twice.
             OwnHidden = worn.Where(p => !p.Item.Hidden.Contains(p.Key)).Aggregate(SculptGroup.None, (all, p) => all | p.Replaces),
             HiddenBits = _hiddenBits.ToHashSet(),
@@ -417,7 +419,7 @@ public sealed partial class ClothesView
             {
                 var (body, spots) = (mesh.Models[i], mesh.Joined[i]);
                 AddColored(scene, body, _split[i].Whole, v => _corners[spots[v]], v => scene.AnyLit || lit != null ? _colors[spots[v]] / (60f + 165f * MathF.Abs(Vector3.Dot(normals[spots[v]], toViewer))) / Plain
-                        : skin ? BrushMark(MathF.Max(_glow[spots[v]], _glowMirror[spots[v]]), 0f) : Vector3.One,
+                        : skin ? BrushMark(MathF.Max(_glow[spots[v]], _glowMirror[spots[v]]), 0f, 0f) : Vector3.One,
                     v => scene.Still?.Move(body, v, body.Positions[v], body.Normals[v]).Normal ?? body.Normals[v]);
                 continue;
             }
@@ -477,15 +479,24 @@ public sealed partial class ClothesView
     /// The tint on a corner of a colored model that says what the brush does there, and what the Protect brush keeps. A part of a tint over 1
     /// is added to the surface, and under 1 darkens it, so the color of the brush shows on black cloth as well as on white.
     /// </summary>
-    private static Vector3 BrushMark(float strength, float safe)
+    private static Vector3 BrushMark(float strength, float safe, float moved)
     {
         var mark = Vector3.One;
+        if (moved > 0f)
+            mark = Over(mark, ChangedColor, ChangedAmount(moved));
         if (safe > 0f)
             mark = Over(mark, SafeMark, 0.85f * safe);
         return strength <= 0f ? mark : Over(mark, StrengthColor(strength), MathF.Min(0.85f, strength * 6f));
     }
 
     private static readonly Vector3 SafeMark = new(0.20f, 0.75f, 0.60f);
+
+    // The blue of what was changed, as in NeuroSculpt.
+    private static readonly Vector3 ChangedColor = new(0.45f, 0.75f, 1f);
+
+    /// <summary>How strong that blue is for a spot moved this far. A few millimeters already show, also on black cloth.</summary>
+    private static float ChangedAmount(float moved)
+        => MathF.Min(0.65f, moved * 150f);
 
     /// <summary>Lays a color over a tint: what is strong in it is added, what is weak in it is taken away.</summary>
     private static Vector3 Over(Vector3 mark, Vector3 color, float amount)
@@ -586,9 +597,10 @@ public sealed partial class ClothesView
                 var model = piece.Part;
                 // As the maker smoothed it, unless you shaped or moved it.
                 var ownWay = !piece.Shape.IsChanged && piece.Place == SculptPlace.At(piece.Middle);
+                var changed = shaping && scene.ShowChanges ? piece.Shape : null;
                 AddColored(scene, model, shown, v => Vector3.Transform(places[v], view),
                     v => scene.AnyLit ? lit?[v] == true ? LitColor : new Vector3(Dimmed)
-                        : shaping ? BrushMark(MathF.Max(_glow[piece.Spots[v]], _glowMirror[piece.Spots[v]]), safe[piece.Spots[v]]) : Vector3.One,
+                        : shaping ? BrushMark(MathF.Max(_glow[piece.Spots[v]], _glowMirror[piece.Spots[v]]), safe[piece.Spots[v]], changed?.Offsets[piece.Spots[v]].Length() ?? 0f) : Vector3.One,
                     v => !ownWay ? ways[v] : scene.Still?.Move(model, v, model.Positions[v], model.Normals[v]).Normal ?? model.Normals[v]);
                 continue;
             }
@@ -604,7 +616,10 @@ public sealed partial class ClothesView
                 for (var v = block * 4096; v < Math.Min(count, (block + 1) * 4096); v++)
                 {
                     _corners[from + v] = Vector3.Transform(places[v], view);
-                    var plain = shaping ? Vector3.Lerp(color, SafeColor, 0.85f * safe[piece.Spots[v]]) : color;
+                    var plain = shaping && scene.ShowChanges
+                        ? Vector3.Lerp(color, ChangedColor, ChangedAmount(piece.Shape.Offsets[piece.Spots[v]].Length()))
+                        : color;
+                    plain = shaping ? Vector3.Lerp(plain, SafeColor, 0.85f * safe[piece.Spots[v]]) : plain;
                     var own = shaping ? BrushColor(plain, MathF.Max(_glow[piece.Spots[v]], _glowMirror[piece.Spots[v]])) : color;
                     if (scene.AnyLit)
                         own = lit?[v] == true ? LitColor : own * Dimmed;

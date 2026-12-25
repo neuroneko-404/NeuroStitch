@@ -1541,13 +1541,21 @@ public sealed partial class ClothesView
             piece.Update();
     }
 
-    /// <summary>The part of the bare body the game takes away for a piece, as that brings its own: feet or hands.</summary>
+    /// <summary>The part of the bare body the game takes away for a piece, as that brings its own: chest, hips and legs, hands or feet.</summary>
     private static string? ReplacedBy(string key)
-        => key.EndsWith("_sho", StringComparison.Ordinal) ? "sho" : key.EndsWith("_glv", StringComparison.Ordinal) ? "glv" : null;
+        => key.EndsWith("_top", StringComparison.Ordinal) ? "top" : key.EndsWith("_dwn", StringComparison.Ordinal) ? "dwn"
+            : key.EndsWith("_sho", StringComparison.Ordinal) ? "sho" : key.EndsWith("_glv", StringComparison.Ordinal) ? "glv" : null;
 
-    /// <summary>The game takes the bare feet away when shoes are worn, and the bare hands with gloves.</summary>
+    /// <summary>
+    /// Whether this piece shows its own skin instead of yours, as in the game. A top or legs without any skin leaves yours, so
+    /// there is no hole.
+    /// </summary>
     private static bool ReplacesSkin(SculptPiece piece)
-        => ReplacedBy(piece.Key) != null && !piece.Item.Hidden.Contains(piece.Key);
+        => ReplacedBy(piece.Key) is { } slot && !piece.Item.Hidden.Contains(piece.Key) && (slot is "sho" or "glv" || piece.Shape.Parts.Count > 1);
+
+    /// <summary>The pieces whose skin is shown, one for each part of the body, so two tops do not show two chests in one place.</summary>
+    private List<SculptPiece> SkinGivers()
+        => _pieces.Where(ReplacesSkin).DistinctBy(p => ReplacedBy(p.Key)).ToList();
 
     private void StartMove(SculptPiece piece)
     {

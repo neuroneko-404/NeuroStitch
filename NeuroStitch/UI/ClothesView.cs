@@ -290,6 +290,8 @@ public sealed partial class ClothesView : IDisposable
 
         Settings.Limit = DrawSlider("Limit", "##limit", Settings.Limit, $"{Settings.Limit:F0} mm", 5f, 150f, "A safety stop: the brush can never move fabric further than this from where it started.\nHigher: allows bigger changes, but they can look stretched.");
 
+        CtrlHelper.Checkbox("Color what is changed  NEW", ref _showChanges);
+
         var mirror = Settings.Mirror;
         if (CtrlHelper.Checkbox("Mirror left and right", ref mirror))
         {
@@ -1078,9 +1080,23 @@ public sealed partial class ClothesView : IDisposable
         if (_wrapBody is not { } known || known.Body != body || known.Version != _itemsVersion)
         {
             // Only the skin of the body: not hair, ears or the tail, which can lie over it.
-            var spots = body.Parts.Where(p => p.Group == SculptGroup.Body).SelectMany(p => p.Indices).Distinct().ToArray();
-            var places = spots.Select(s => body.Current[s]).ToArray();
-            _wrapBody = known = (body, _itemsVersion, new PointTree(places), places, spots.Select(s => body.Normals[s]).ToArray());
+            // What the clothes bring their own skin for, that skin counts, as it is what shows in the game.
+            var givers = SkinGivers();
+            var replaced = givers.Select(p => ReplacedBy(p.Key)).ToHashSet();
+            var spots = body.Parts.Select((part, i) => (part, body.Models[i])).Where(p => p.part.Group == SculptGroup.Body && !replaced.Contains(p.Item2.Slot))
+                .SelectMany(p => p.part.Indices).Distinct().ToArray();
+            var places = spots.Select(s => body.Current[s]).ToList();
+            var normals = spots.Select(s => body.Normals[s]).ToList();
+            foreach (var shape in givers.Select(p => p.Shape).Where(s => s.Parts.Count > 1))
+            {
+                foreach (var s in shape.Parts[1].Indices.Distinct())
+                {
+                    places.Add(shape.Current[s]);
+                    normals.Add(shape.Normals[s]);
+                }
+            }
+
+            _wrapBody = known = (body, _itemsVersion, new PointTree(places.ToArray()), places.ToArray(), normals.ToArray());
         }
 
         var (place, gap) = (piece.Place, WrapGap);
