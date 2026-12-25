@@ -750,6 +750,15 @@ public sealed partial class ClothesView : IDisposable
             if (_viewPose == null && _canvas.Rasterizer.DepthAt((int)place.X, (int)place.Y) is { } depth)
                 hit = Vector3.Transform(new Vector3(place, depth), back);
 
+            // With your body shape on the picture, go back to the spot without it.
+            var hereBack = Matrix4x4.Identity;
+            if (hit is { } shown && _canvas.Still is { } onPicture)
+            {
+                hit = Unshape(onPicture, shown, toViewer, out hereBack);
+                if (hit != null)
+                    toViewer = Vector3.Normalize(Vector3.TransformNormal(toViewer, hereBack));
+            }
+
             // Ctrl+click picks a whole part. With a brush, Ctrl makes it do the opposite.
             if (pressed && Im.Io.KeyControl && UsesGizmo && !_stitchPage && _shaping && _piece != null && !_partMode && !_hiding && !overGizmo && !_painting && hit != null)
             {
@@ -777,6 +786,7 @@ public sealed partial class ClothesView : IDisposable
                     clickable = true;
                 else if (pressed)
                 {
+                    _strokeBack = hereBack;
                     StartStroke(target, start, groups);
                     pressed = false;
                 }
@@ -911,11 +921,70 @@ public sealed partial class ClothesView : IDisposable
     /// <summary>Main thread: the still pose to show now, or null to show the pose the models were made in.</summary>
     private StillPose? StillNow()
     {
-        if (_viewPose == null)
-            return null;
-        if (_still?.Pose != _viewPose)
-            _still = _live.ReadSkeleton(_poseNodes) ? StillPose.Of(_poseNodes, _viewPose) : null;
+        // Not during a stroke, or the clothes would move away under the brush.
+        if (_painting)
+            return _still;
+
+        if (Environment.TickCount64 >= _shapeAgain)
+        {
+            _shapeAgain = Environment.TickCount64 + 1000;
+            _myShape = Settings.ShowUneditedBody ? new Dictionary<string, ViewerBoneEdit>() : _live.ReadShape();
+            var hash = new HashCode();
+            foreach (var (bone, edit) in _myShape)
+            {
+                hash.Add(bone);
+                hash.Add(edit);
+            }
+
+            _shapeKey = hash.ToHashCode();
+        }
+
+        // The arrows work on the body as it was made, so your shape steps aside for them.
+        var shaped = _myShape.Count > 0 && !(_viewPose == null && UsesGizmo);
+        if (_viewPose == null && !shaped)
+            return _still = null;
+
+        var pose = _viewPose ?? ViewerPose.AsMade;
+        var key = shaped ? _shapeKey : 0;
+        if (_still?.Pose != pose || _stillKey != key)
+            (_still, _stillKey) = (_live.ReadSkeleton(_poseNodes) ? StillPose.Of(_poseNodes, pose, shaped ? _myShape : null) : null, key);
         return _still;
+    }
+
+    // Your own bone scaling, asked again now and then.
+    private Dictionary<string, ViewerBoneEdit> _myShape = new();
+    private long _shapeAgain;
+    private int _shapeKey;
+    private int _stillKey;
+
+    // From the shaped picture back to the clothes as they are stored, for the whole stroke.
+    private Matrix4x4 _strokeBack = Matrix4x4.Identity;
+
+    /// <summary>
+    /// A spot seen on the picture with your body shape on it, taken back to where it is without. Null if no piece is there.
+    /// </summary>
+    private Vector3? Unshape(StillPose still, Vector3 seen, Vector3 toViewer, out Matrix4x4 back)
+    {
+        back = Matrix4x4.Identity;
+        var reach = MathF.Max(0.03f, Settings.BrushSize * 0.001f);
+        var best = reach * reach;
+        (SculptPiece Piece, int Corner)? found = null;
+        // While a piece is brushed only that one counts, so what lies around it is not in the way.
+        foreach (var piece in _pieces.Where(p => _shaping && _piece != null ? p == _piece : !p.Item.Hidden.Contains(p.Key)))
+        {
+            if (piece.Part.Positions.Length != piece.Places.Length)
+                continue;
+
+            for (var v = 0; v < piece.Places.Length; v++)
+            {
+                var (place, normal) = still.Move(piece.Part, v, piece.Places[v], piece.Normals[v]);
+                var distance = Vector3.DistanceSquared(place, seen);
+                if (distance < best && Vector3.Dot(normal, toViewer) > 0f)
+                    (found, best) = ((piece, v), distance);
+            }
+        }
+
+        return found is var (on, corner) && still.BackFrom(on.Part, corner, out back) ? Vector3.Transform(seen, back) : null;
     }
 
     private SculptGuide? _guide;
@@ -925,7 +994,7 @@ public sealed partial class ClothesView : IDisposable
 
     /// <summary>The circle and square to show now, or null.</summary>
     private VitruvianFrame? FrameNow(SculptMesh mesh)
-        => _viewPose == ViewerPose.Vitruvian && Settings.ShowPerfectFrame ? Guide.Frame(mesh, StillNow(), _poseNodes, NoBoneEdits) : null;
+        => _viewPose == ViewerPose.Vitruvian && Settings.ShowPerfectFrame ? Guide.Frame(mesh, StillNow(), _poseNodes, _myShape) : null;
 
     /// <summary>The poses the view can show the body in.</summary>
     private void DrawStillPoseMenu()
@@ -962,6 +1031,15 @@ public sealed partial class ClothesView : IDisposable
             }
         }
         CtrlHelper.AddHoverText("Untick this to hide them and keep the pose.");
+
+        var unedited = Settings.ShowUneditedBody;
+        if (CtrlHelper.Checkbox("Unedited body  NEW", ref unedited))
+        {
+            Settings.ShowUneditedBody = unedited;
+            _shapeAgain = 0;
+            _configuration.Save();
+        }
+        CtrlHelper.AddHoverText("Shows the body without your bone scaling, as the models were made.");
     }
 
     /// <summary>How far above the skin the Shrinkwrap brush lays the clothes, in meters.</summary>
@@ -1014,7 +1092,7 @@ public sealed partial class ClothesView : IDisposable
             if (delta == Vector2.Zero)
                 return;
 
-            var step = Vector3.TransformNormal(new Vector3(delta, 0f), back);
+            var step = Vector3.TransformNormal(Vector3.TransformNormal(new Vector3(delta, 0f), back), _strokeBack);
             _grabMove += _shaping && _piece != null ? _piece.Place.Back(step) : step;
             mesh.Grab(_grabMove, limit);
             return;

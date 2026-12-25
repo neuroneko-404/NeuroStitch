@@ -23,6 +23,9 @@ public sealed partial class ClothesView
         /// <summary>How many pixels the picture has for each one on the screen. Fewer during a stroke, so the skin keeps up with the mouse.</summary>
         public float Detail = 1f;
 
+        /// <summary>The pose or body shape the picture was drawn with, or null.</summary>
+        public StillPose? Still;
+
         /// <summary>How much smaller it was made to be quick enough while the view turns in full color.</summary>
         public float Size = 1f;
     }
@@ -453,7 +456,7 @@ public sealed partial class ClothesView
         if (canvas.Rasterizer.OnCard)
             canvas.Size = 1f;
         canvas.Image = _textures.CreateFromRaw(RawImageSpecification.Rgba32(canvas.Rasterizer.Width, canvas.Rasterizer.Height), canvas.Rasterizer.Pixels, "SculptViewer");
-        (canvas.View, canvas.Detail) = (view, scene.Detail);
+        (canvas.View, canvas.Detail, canvas.Still) = (view, scene.Detail, scene.Still);
     }
 
     // What the Protect brush keeps as it is.

@@ -237,9 +237,9 @@ public sealed class MainWindow : LunaWindow, IDisposable
         DrawRulerUnit();
         Im.Line.Spacing();
         NeuroStyle.Section("3D views", "Stitch, Edit clothes and Idles & dances.", NeuroStyle.View);
-        Setting("Show it in full color", "The real textures of your mods, with your skin, hair, eyes and dyes. Off: a grey body, which loads quicker.", ui.LookInColor, on => ui.LookInColor = on);
+        Setting("Show it in full color", "The real textures of your mods, with your skin, hair, eyes and dyes. Off: a grey body, which loads quicker.", ui.LookInColor, on => ui.LookInColor = on, true);
         Setting("Full detail", "Small prints and skin stay sharp when you zoom in. Needs full color. Loads slower, and can take 2 GB of memory while you look at it.",
-            ui.LookInFullDetail, on => ui.LookInFullDetail = on);
+            ui.LookInFullDetail, on => ui.LookInFullDetail = on, true);
         Setting("Draw on the graphics card", "A faster 3D view, also in Edit clothes. Takes a little of the card while the view moves. Turn it off if anything looks wrong.",
             ui.DrawOnCard, on =>
             {
@@ -248,10 +248,11 @@ public sealed class MainWindow : LunaWindow, IDisposable
                 Features.GpuRasterizer.Wanted = on;
                 if (!on)
                     Features.GpuRasterizer.Stop();
-            });
+            }, true);
         if (ui.DrawOnCard && Features.GpuRasterizer.Failure is { } failure)
             NeuroStyle.Note($"It did not work, so the processor draws: {failure}");
         DrawStudio();
+        Setting("Show the unedited body", "Only for Edit clothes and Stitch. Off: they show your bone scaling from the Neuro Bone Editor or Customize+ (not while you use the arrows). On: the body as the models were made.", _configuration.Editor.ShowUneditedBody, on => _configuration.Editor.ShowUneditedBody = on, true);
         Im.Line.Spacing();
 
         if (PatchNotes.Version.Length > 0 && NeuroStyle.Button($"What is new in {PatchNotes.Version}", "notes", NeuroStyle.Choice, new Vector2(260f * ImGuiHelpers.GlobalScale, 0)))
@@ -274,7 +275,7 @@ public sealed class MainWindow : LunaWindow, IDisposable
             ? [(0, "Dark"), (5, "Grey gradient"), (6, "Purple night"), (7, "Cotton candy")]
             : [(0, "Dark"), (5, "Grey gradient"), (6, "Purple night")];
         var ui = _configuration.UISettings;
-        NeuroStyle.Note("Studio behind the body.");
+        NeuroStyle.Note("Studio behind the body.  NEW");
         Im.Item.SetNextWidth(220f * ImGuiHelpers.GlobalScale);
         // One that is not offered any more shows as the first one, which is also how it is drawn.
         using var combo = Im.Combo.Begin("##studio"u8, studios.FirstOrDefault(s => s.Studio == ui.Studio).Name ?? studios[0].Name);

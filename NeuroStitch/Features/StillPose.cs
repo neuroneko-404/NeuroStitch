@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Numerics;
 using NeuroStitch.Features.Sculpt;
@@ -14,8 +15,8 @@ public sealed class StillPose
     private static readonly IReadOnlyDictionary<string, ViewerBoneEdit> NoEdits = new Dictionary<string, ViewerBoneEdit>();
 
     private readonly Dictionary<string, Matrix4x4> _skins = new();
-    private readonly Dictionary<ViewerModelPart, (Matrix4x4[] Palette, bool[] Has, Matrix4x4 Fallback)> _palettes = new();
-    private readonly Dictionary<SculptMesh, (int[] Model, int[] Vertex)> _spots = new();
+    private readonly ConcurrentDictionary<ViewerModelPart, (Matrix4x4[] Palette, bool[] Has, Matrix4x4 Fallback)> _palettes = new();
+    private readonly ConcurrentDictionary<SculptMesh, (int[] Model, int[] Vertex)> _spots = new();
 
     public ViewerPose Pose { get; }
 
@@ -28,12 +29,12 @@ public sealed class StillPose
 
     /// <summary>Puts the bones of the character in <paramref name="nodes"/> into the pose.</summary>
     /// <returns>Null if there were no bones to pose.</returns>
-    public static StillPose? Of(List<BoneNode> nodes, ViewerPose pose)
+    public static StillPose? Of(List<BoneNode> nodes, ViewerPose pose, IReadOnlyDictionary<string, ViewerBoneEdit>? edits = null)
     {
         if (nodes.Count == 0)
             return null;
 
-        ViewerTPose.Apply(nodes, NoEdits, pose);
+        ViewerTPose.Apply(nodes, edits ?? NoEdits, pose);
         var still = new StillPose(pose);
         foreach (var node in nodes)
         {
@@ -81,6 +82,30 @@ public sealed class StillPose
                 ? (places[s], normals[s])
                 : Move(mesh.Models[model[s]], vertex[s], places[s], normals[s]);
         }
+    }
+
+    /// <summary>What <see cref="Move(ViewerModelPart, int, Vector3, Vector3)"/> does to one corner, the other way around.</summary>
+    /// <returns>False if it can not be undone, such as where a bone is made so small that nothing is left.</returns>
+    public bool BackFrom(ViewerModelPart part, int vertex, out Matrix4x4 back)
+    {
+        back = Matrix4x4.Identity;
+        if (vertex + 1 >= part.InfluenceStart.Length)
+            return true;
+
+        var (palette, has, fallback) = PaletteOf(part);
+        var (sum, total) = (default(Matrix4x4), 0f);
+        for (var i = part.InfluenceStart[vertex]; i < part.InfluenceStart[vertex + 1]; i++)
+        {
+            var bone = part.InfluenceBones[i];
+            if (bone >= has.Length || !has[bone])
+                continue;
+
+            sum += palette[bone] * part.InfluenceWeights[i];
+            total += part.InfluenceWeights[i];
+        }
+
+        var there = total < 1e-4f ? fallback : sum * (1f / total);
+        return MathF.Abs(there.GetDeterminant()) > 1e-6f && Matrix4x4.Invert(there, out back);
     }
 
     // A spot of a joined mesh can come from more than one model; any one of them moves it the same way.
