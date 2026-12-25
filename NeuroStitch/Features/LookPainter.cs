@@ -273,6 +273,7 @@ public sealed partial class LookPainter(Func<string, byte[]?> read, ushort race,
         var least = LeastAlphaOf(material);
         var isSeeThrough = (material.ShaderPackage.Flags & SeeThroughFlag) != 0;
         var size = (Width: Math.Max(4, Most(p => p.Width)), Height: Math.Max(4, Most(p => p.Height)));
+        // A limit above 1 can never be reached. Mods use that to make a whole piece see-through, such as the lenses of sunglasses.
         // Glass is meant to be looked through, but should still be there.
         var isGlass = material.ShaderPackage.Name.Contains("glass", StringComparison.Ordinal);
         return new Paint(size.Width, size.Height, (u, v) =>
@@ -312,7 +313,7 @@ public sealed partial class LookPainter(Func<string, byte[]?> read, ushort race,
             var glow = Vector3.Lerp(a.Glow, b.Glow, blend);
             if (moving?.At(u, v) is { } pattern)
                 glow *= new Vector3(pattern.X, pattern.Y, pattern.Z);
-            return new Paint.Spot(new Vector4(color, isGlass ? MathF.Max(n.Z, 0.3f) : isSeeThrough ? n.Z >= least ? 1f : n.Z : n.Z < least ? 0f : 1f), BumpOf(n), strength,
+            return new Paint.Spot(new Vector4(color, isGlass ? MathF.Max(n.Z, 0.3f) : isSeeThrough ? least > 1f ? n.Z / least : n.Z >= least ? 1f : n.Z : n.Z < least ? 0f : 1f), BumpOf(n), strength,
                 (a.Smooth + (b.Smooth - a.Smooth) * blend) * (mask != null && !isOld ? 1f - 0.5f * m.Y : 1f), a.Metal + (b.Metal - a.Metal) * blend, glow);
         });
 
