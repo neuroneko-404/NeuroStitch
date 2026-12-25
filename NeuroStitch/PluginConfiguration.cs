@@ -120,16 +120,23 @@ public sealed class PluginConfiguration
             _ => new ImSharp.Rgba32(22, 18, 28, 255),
         };
 
-    /// <summary>Draws the studio box behind the body: one color, or a grey that gets darker downwards.</summary>
+    /// <summary>Draws the studio box behind the body: one color, or a soft change from the top to the bottom.</summary>
     public void DrawStudio(ImSharp.Im.DrawList dl, System.Numerics.Vector2 min, System.Numerics.Vector2 max, float rounding)
     {
-        if (!IsDev || UISettings.Studio != 5)
+        // Black gets a little lighter downwards, white a little darker, and grey clearly darker.
+        (ImSharp.Rgba32 Top, ImSharp.Rgba32 Bottom)? change = (IsDev ? UISettings.Studio : 0) switch
+        {
+            1 => (new ImSharp.Rgba32(0, 0, 0, 255), new ImSharp.Rgba32(40, 40, 44, 255)),
+            2 => (new ImSharp.Rgba32(250, 250, 250, 255), new ImSharp.Rgba32(214, 214, 219, 255)),
+            5 => (new ImSharp.Rgba32(176, 176, 184, 255), new ImSharp.Rgba32(48, 46, 56, 255)),
+            _ => null,
+        };
+        if (change is not var (top, bottom))
         {
             dl.Shape.RectangleFilled(min, max, StudioColor, rounding);
             return;
         }
 
-        var (top, bottom) = (new ImSharp.Rgba32(176, 176, 184, 255), new ImSharp.Rgba32(48, 46, 56, 255));
         dl.Shape.RectangleMulticolor(min, max, top, top, bottom, bottom);
     }
 
