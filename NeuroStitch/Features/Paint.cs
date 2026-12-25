@@ -166,25 +166,61 @@ public sealed class Paint
     /// <param name="mix">Gives what is at a place of the texture, from 0 to 1.</param>
     public Paint(int width, int height, Func<float, float, Spot> mix)
     {
-        var (colors, details, glows) = (new uint[width * height], new uint[width * height], new uint[width * height]);
-        var glowing = false;
+        var dots = new Dots(width, height);
         Parallel.For(0, height, new ParallelOptions { MaxDegreeOfParallelism = Workers }, y =>
         {
-            var any = false;
+            for (var x = 0; x < width; x++)
+                dots.Set(x, y, mix((x + 0.5f) / width, (y + 0.5f) / height));
+        });
+        IsSolid = Finish(dots);
+    }
+
+    /// <summary>
+    /// Mixes a surface once, from what up to three textures have at every place.
+    /// Keep the call to mix right here in the loop. It once went through a second small function, and that crashed the game under
+    /// Wine now and then: a pointer inside .NET went bad while many threads were mixing.
+    /// </summary>
+    /// <param name="mix">Gets the diffuse, normal and mask texture at a place, in that order.</param>
+    public Paint(int width, int height, Pixels? diffuse, Pixels? normal, Pixels? mask, Func<Vector4, Vector4, Vector4, Spot> mix)
+    {
+        var dots = new Dots(width, height);
+        Parallel.For(0, height, new ParallelOptions { MaxDegreeOfParallelism = Workers }, y =>
+        {
             for (var x = 0; x < width; x++)
             {
-                var spot = mix((x + 0.5f) / width, (y + 0.5f) / height);
-                colors[y * width + x] = Pack(spot.Color);
-                details[y * width + x] = Pack(new Vector4(spot.Bump * 0.5f + new Vector2(0.5f), spot.Shine,
-                    (MathF.Round(Math.Clamp(spot.Smooth, 0f, 1f) * 15f) * 16f + MathF.Round(Math.Clamp(spot.Metal, 0f, 1f) * 15f)) / 255f));
-                any |= (glows[y * width + x] = Pack(new Vector4(spot.Glow, 0f))) != 0;
+                var (u, v) = ((x + 0.5f) / width, (y + 0.5f) / height);
+                dots.Set(x, y, mix(diffuse?.At(u, v) ?? Vector4.One, normal?.At(u, v) ?? new Vector4(0.5f, 0.5f, 1f, 1f),
+                    mask?.At(u, v) ?? new Vector4(0.3f, 0.6f, 1f, 1f)));
             }
-
-            if (any)
-                Volatile.Write(ref glowing, true);
         });
+        IsSolid = Finish(dots);
+    }
 
-        IsSolid = colors.All(c => c >> 24 >= 210);
+    /// <summary>The largest size of a surface while it is being mixed. Several threads fill it, each its own rows.</summary>
+    private sealed class Dots(int width, int height)
+    {
+        public readonly int Width = width, Height = height;
+        public readonly uint[] Colors = new uint[width * height], Details = new uint[width * height], Glows = new uint[width * height];
+        public volatile bool Glowing;
+
+        /// <summary>Keeps one place.</summary>
+        public void Set(int x, int y, in Spot spot)
+        {
+            var at = y * Width + x;
+            Colors[at] = Pack(spot.Color);
+            Details[at] = Pack(new Vector4(spot.Bump * 0.5f + new Vector2(0.5f), spot.Shine,
+                (MathF.Round(Math.Clamp(spot.Smooth, 0f, 1f) * 15f) * 16f + MathF.Round(Math.Clamp(spot.Metal, 0f, 1f) * 15f)) / 255f));
+            if ((Glows[at] = Pack(new Vector4(spot.Glow, 0f))) != 0 && !Glowing)
+                Glowing = true;
+        }
+    }
+
+    /// <summary>Keeps the mixed surface, and makes all smaller sizes of it.</summary>
+    /// <returns>Whether nothing of it is see-through.</returns>
+    private bool Finish(Dots dots)
+    {
+        var (width, height, colors, details, glows, glowing) = (dots.Width, dots.Height, dots.Colors, dots.Details, dots.Glows, dots.Glowing);
+        var isSolid = colors.All(c => c >> 24 >= 210);
         _sizes.Add((width, height, colors, details));
         if (glowing)
             _glows.Add(glows);
@@ -196,6 +232,8 @@ public sealed class Paint
             if (glowing)
                 _glows.Add(glows);
         }
+
+        return isSolid;
     }
 
     /// <summary>Leaves most of the computer to the game.</summary>

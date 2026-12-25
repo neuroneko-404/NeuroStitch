@@ -204,7 +204,7 @@ public sealed partial class LookPainter(Func<string, byte[]?> read, ushort race,
     {
         var width = Math.Max(4, Math.Max(normal?.Width ?? 0, Math.Max(mask?.Width ?? 0, diffuse?.Width ?? 0)));
         var height = Math.Max(4, Math.Max(normal?.Height ?? 0, Math.Max(mask?.Height ?? 0, diffuse?.Height ?? 0)));
-        return new Paint(width, height, (u, v) => mix(diffuse?.At(u, v) ?? Vector4.One, normal?.At(u, v) ?? new Vector4(0.5f, 0.5f, 1f, 1f), mask?.At(u, v) ?? new Vector4(0.3f, 0.6f, 1f, 1f))) { IsSkin = isSkin };
+        return new Paint(width, height, diffuse, normal, mask, mix) { IsSkin = isSkin };
     }
 
     /// <summary>How bright cloth is next to skin of the same color.</summary>
