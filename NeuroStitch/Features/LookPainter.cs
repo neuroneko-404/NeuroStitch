@@ -112,7 +112,7 @@ public sealed partial class LookPainter(Func<string, byte[]?> read, ushort race,
 
             var part = model.Part;
             part.Paints = byMesh.Count == 0 ? null
-                : part.Meshes.Select((mesh, v) => byMesh.TryGetValue(mesh, out var p) ? p[p.Length > 1 && part.Positions[v].X > 0f ? 1 : 0] : null).ToArray();
+                : part.Meshes.Select((mesh, v) => byMesh.TryGetValue(mesh, out var p) ? p[p.Length > 1 && (part.Positions[v].X > 0f || part.SameEyes.Contains(mesh)) ? 1 : 0] : null).ToArray();
         }
     }
 
@@ -346,7 +346,9 @@ public sealed partial class LookPainter(Func<string, byte[]?> read, ushort race,
             var glow = Vector3.Lerp(a.Glow, b.Glow, blend);
             if (moving?.At(u, v) is { } pattern)
                 glow *= new Vector3(pattern.X, pattern.Y, pattern.Z);
-            return new Paint.Spot(new Vector4(color, isGlass ? MathF.Max(n.Z, 0.3f) : isSeeThrough ? least > 1f ? n.Z / least : n.Z >= least ? 1f : n.Z : n.Z < least ? 0f : 1f), BumpOf(n), strength,
+            // What glows on something see-through is still seen, such as the sparkles on contact lenses that are almost clear.
+            var light = isSeeThrough && !isGlass ? MathF.Max(glow.X, MathF.Max(glow.Y, glow.Z)) : 0f;
+            return new Paint.Spot(new Vector4(color, isGlass ? MathF.Max(n.Z, 0.3f) : isSeeThrough ? MathF.Max(light, least > 1f ? n.Z / least : n.Z >= least ? 1f : n.Z) : n.Z < least ? 0f : 1f), BumpOf(n), strength,
                 (a.Smooth + (b.Smooth - a.Smooth) * blend) * (mask != null && !isOld ? 1f - 0.5f * m.Y : 1f), a.Metal + (b.Metal - a.Metal) * blend, glow);
         });
 

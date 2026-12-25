@@ -151,6 +151,9 @@ public sealed class ViewerModelPart
     /// <summary>Which number the material of every mesh has in the file. Advanced dyes are saved by it.</summary>
     public Dictionary<int, int> MaterialNumbers = new();
 
+    /// <summary>Meshes with eyes that have the same mark on both sides, so the game gives both eyes the same color.</summary>
+    public HashSet<int> SameEyes = new();
+
     /// <summary>For every vertex the finished surface with all its colors, or null to draw it grey.</summary>
     public Paint?[]? Paints;
 
@@ -1054,6 +1057,8 @@ public static partial class ModelMeshLoader
             Indices = indices.ToArray(),
             Twins = twins,
             Meshes = meshes.ToArray(),
+            SameEyes = meshes.Distinct().Where(m => mdl.Meshes[m].MaterialIndex < mdl.Materials.Length
+                && mdl.Materials[mdl.Meshes[m].MaterialIndex].Contains("_iri", StringComparison.OrdinalIgnoreCase) && HasSameEyes(mdl, m, meshes, positions)).ToHashSet(),
             Materials = meshes.Distinct().Where(m => mdl.Meshes[m].MaterialIndex < mdl.Materials.Length).ToDictionary(m => m, m => mdl.Materials[mdl.Meshes[m].MaterialIndex]),
             MaterialNumbers = meshes.Distinct().ToDictionary(m => m, m => (int)mdl.Meshes[m].MaterialIndex),
             TriangleParts = triangleParts.ToArray(),
@@ -1064,6 +1069,30 @@ public static partial class ModelMeshLoader
             InfluenceBones = influenceBones.ToArray(),
             InfluenceWeights = influenceWeights.ToArray()
         };
+    }
+
+    /// <summary>
+    /// The corners of an eye have a mark that says which of the two eye colors it takes: red for the left one, green for the right one.
+    /// Many face mods have green on both.
+    /// </summary>
+    private static bool HasSameEyes(MdlFile mdl, int meshIndex, List<int> meshes, List<Vector3> positions)
+    {
+        var (first, count) = (meshes.IndexOf(meshIndex), (int)mdl.Meshes[meshIndex].VertexCount);
+        if (FindElement(mdl, meshIndex, MdlFile.VertexUsage.Color) is not { Type: MdlFile.VertexType.NByte4 } mark || !mark.Fits(mdl.RemainingData, count))
+            return false;
+
+        // How many corners of the left and of the right eye are more red than green, and the other way round.
+        var (leftRed, leftGreen, rightRed, rightGreen) = (0, 0, 0, 0);
+        for (var v = 0; v < count; v++)
+        {
+            var isRed = mdl.RemainingData[mark.At(v)] > mdl.RemainingData[mark.At(v) + 1];
+            if (positions[first + v].X > 0f)
+                _ = isRed ? leftRed++ : leftGreen++;
+            else
+                _ = isRed ? rightRed++ : rightGreen++;
+        }
+
+        return leftRed + leftGreen > 0 && rightRed + rightGreen > 0 && leftRed > leftGreen == rightRed > rightGreen;
     }
 
     // Weights and bone slots are stored as matching bytes: 4 per vertex in older models, 8 in newer ones.
