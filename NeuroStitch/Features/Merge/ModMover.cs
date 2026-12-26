@@ -13,7 +13,7 @@ namespace NeuroStitch.Features.Merge;
 
 /// <summary>
 /// Makes a copy of a whole mod, with all its sizes and options, that is on another item of the game, works for more races, or both.
-/// The mod it reads is never changed. For another item the models stay exactly the same.
+/// The mod it reads is never changed. For another item of the same slot the models stay exactly the same.
 /// </summary>
 public static partial class ModMover
 {
@@ -36,7 +36,9 @@ public static partial class ModMover
     /// <param name="Moves">The new item for each piece that moves, such as e0052.</param>
     /// <param name="Races">The races it has to work for too.</param>
     /// <param name="Hands">The hands for each ring that changes hands, by the key of the piece. A ring that is not in it stays on its own.</param>
-    public sealed record Wish(IReadOnlyDictionary<string, string> Moves, IReadOnlyCollection<ushort> Races, IReadOnlyDictionary<string, Hands>? Hands = null);
+    /// <param name="Slots">The new slot for each piece that gets another one, by its key, such as "ear", or "gls" for glasses. Those have to be in the moves too.</param>
+    public sealed record Wish(IReadOnlyDictionary<string, string> Moves, IReadOnlyCollection<ushort> Races, IReadOnlyDictionary<string, Hands>? Hands = null,
+        IReadOnlyDictionary<string, string>? Slots = null);
 
     /// <param name="Read">Reads a file of the game.</param>
     /// <param name="InGame">Whether the game has a file.</param>
@@ -190,11 +192,13 @@ public static partial class ModMover
     /// </summary>
     /// <param name="moves">The new item for each piece that moves, by the key of the piece.</param>
     /// <param name="hands">The hands for each ring that changes hands.</param>
-    public static string Clash(IReadOnlyList<Piece> pieces, IReadOnlyDictionary<string, string> moves, IReadOnlyDictionary<string, Hands>? hands = null)
+    /// <param name="slots">The new slot for each piece that gets another one.</param>
+    public static string Clash(IReadOnlyList<Piece> pieces, IReadOnlyDictionary<string, string> moves, IReadOnlyDictionary<string, Hands>? hands = null,
+        IReadOnlyDictionary<string, string>? slots = null)
     {
         string To(Piece piece)
             => moves.GetValueOrDefault(piece.Key, piece.Id);
-        if (pieces.SelectMany(p => SlotsOf(p, hands).Select(slot => (Piece: p, Slot: slot))).GroupBy(p => $"{To(p.Piece)}_{p.Slot}", p => p.Piece).FirstOrDefault(g => g.Count() > 1) is { } same)
+        if (pieces.SelectMany(p => SlotsOf(p, hands, slots).Select(slot => (Piece: p, Slot: slot))).GroupBy(p => $"{To(p.Piece)}_{p.Slot}", p => p.Piece).FirstOrDefault(g => g.Count() > 1) is { } same)
             return $"Two pieces would land on the same item ({To(same.First())}), and the game can only show one of them. Pick another item for one.";
 
         return Order(pieces.Where(p => To(p) != p.Id).GroupBy(p => p.Id).ToDictionary(g => g.Key, g => g.Select(To).ToHashSet())) == null
@@ -213,7 +217,8 @@ public static partial class ModMover
         var left = targets.Keys.Order(StringComparer.Ordinal).ToList();
         while (left.Count > 0)
         {
-            if (left.FirstOrDefault(id => !targets[id].Any(left.Contains)) is not { } next)
+            // A piece can also go to another slot of its own item.
+            if (left.FirstOrDefault(id => !targets[id].Any(t => t != id && left.Contains(t))) is not { } next)
                 return null;
 
             order.Add(next);
@@ -341,7 +346,7 @@ public static partial class ModMover
             _data = AllData(_meta).ToList();
             _pieces = PiecesOf(_meta);
             bool Moves(Piece p)
-                => wish.Moves.TryGetValue(p.Key, out var to) && to != p.Id;
+                => wish.Moves.TryGetValue(p.Key, out var to) && (to != p.Id || ChangesSlot(p));
             _movedOf = _pieces.Where(Moves).GroupBy(p => p.Id).ToDictionary(g => g.Key, g => g.ToList());
             _keptOf = _pieces.Where(p => !Moves(p)).GroupBy(p => p.Id).ToDictionary(g => g.Key, g => g.ToList());
         }
@@ -368,7 +373,7 @@ public static partial class ModMover
             foreach (var piece in _keptOf.Where(k => _movedOf.ContainsKey(k.Key)).SelectMany(k => k.Value))
                 _materials[piece.Key] = MaterialsOf(piece);
 
-            if (Clash(_pieces, _wish.Moves, _wish.Hands) is { Length: > 0 } clash)
+            if (Clash(_pieces, _wish.Moves, _wish.Hands, _wish.Slots) is { Length: > 0 } clash)
                 throw new InvalidOperationException(clash);
 
             foreach (var id in Order(_movedOf.ToDictionary(m => m.Key, m => m.Value.Select(To).ToHashSet()))!)
@@ -378,6 +383,10 @@ public static partial class ModMover
                 AddRaces(piece);
             foreach (var piece in _pieces)
                 SetHands(piece);
+            foreach (var piece in _pieces)
+                SetSlot(piece);
+            foreach (var piece in _pieces)
+                AddHandList(piece);
             return Finish(name);
         }
 
@@ -416,10 +425,6 @@ public static partial class ModMover
         /// <summary>Moves pieces of one item to others: everything an option has for the old one, it gets for the new one.</summary>
         private void MoveSet(string from, List<Piece> moved, List<Piece> kept)
         {
-            var kind = from[0] == 'a' ? "accessory" : "equipment";
-            string Onto(string path, string to)
-                => path.Replace($"/{from}/", $"/{to}/");
-
             var made = new Dictionary<(string File, string To), string>();
             var textures = new Dictionary<string, HashSet<string>>();
             string Material(byte[] bytes, string source, string to, string file)
@@ -453,7 +458,7 @@ public static partial class ModMover
                                 continue;
 
                             entry.Remove();
-                            own[StitchWriter.TargetPath(path, To(piece), piece.Slot)] = value;
+                            own[StitchWriter.TargetPath(path, To(piece), SlotOn(piece))] = value;
                             continue;
                         }
 
@@ -461,14 +466,14 @@ public static partial class ModMover
                         var isMaterial = match.Groups["kind"].Value == "material" && file.EndsWith(".mtrl", StringComparison.Ordinal);
                         // A material goes along with the pieces that use it. Anything else goes with all of them.
                         var takers = isMaterial && moved.Concat(kept).Any(p => _materials[p.Key].Contains(file)) ? moved.Where(p => _materials[p.Key].Contains(file)).ToList() : moved;
-                        var stays = kept.Count > 0 && (takers.Count == 0 || kept.Any(p => !isMaterial || _materials[p.Key].Contains(file)) || takers == moved);
-                        foreach (var to in takers.Select(To).Distinct())
+                        var stays = takers.Any(p => To(p) == from) || kept.Count > 0 && (takers.Count == 0 || kept.Any(p => !isMaterial || _materials[p.Key].Contains(file)) || takers == moved);
+                        foreach (var to in takers.Select(To).Where(t => t != from).Distinct())
                         {
                             var bytes = !isMaterial ? null : list == "Files" ? OnDisk(value) is { } disk ? File.ReadAllBytes(disk) : null : _game.Read(Norm(value));
                             if (bytes == null)
                             {
-                                Tell(own, Onto(path, to), value);
-                                own[Onto(path, to)] = value;
+                                Tell(own, Onto(path, from, to), value);
+                                own[Onto(path, from, to)] = value;
                                 continue;
                             }
 
@@ -476,8 +481,8 @@ public static partial class ModMover
                             if (data["Files"] is not JObject files)
                                 data["Files"] = files = new JObject();
                             var place = Material(bytes, $"{list}:{Norm(value)}", to, file);
-                            Tell(files, Onto(path, to), place);
-                            files[Onto(path, to)] = place;
+                            Tell(files, Onto(path, from, to), place);
+                            files[Onto(path, from, to)] = place;
                         }
 
                         if (stays)
@@ -495,11 +500,11 @@ public static partial class ModMover
                 TellAbout(piece, out var versions);
                 var to = To(piece);
                 // Materials of the game that the mod only borrows are not on the new item, so they go along.
-                foreach (var version in versions)
+                foreach (var version in to == from ? [] : versions)
                 {
                     foreach (var file in _materials[piece.Key])
                     {
-                        var (old, target) = ($"chara/{kind}/{from}/material/v{version:D4}/{file}", $"chara/{kind}/{to}/material/v{version:D4}/{file}");
+                        var (old, target) = ($"chara/{KindOf(from)}/{from}/material/v{version:D4}/{file}", $"chara/{KindOf(to)}/{to}/material/v{version:D4}/{file}");
                         if (_always["Files"]?[target] == null && _always["FileSwaps"]?[target] == null && _game.InGame(old) && _game.Read(old) is { } bytes)
                             List(_always, "Files")[target] = Material(bytes, $"game:{old}", to, file);
                     }
@@ -511,7 +516,7 @@ public static partial class ModMover
             {
                 foreach (var old in asked)
                 {
-                    var target = Onto(old, to);
+                    var target = Onto(old, from, to);
                     if (_always["Files"]?[target] == null && _always["FileSwaps"]?[target] == null && _game.InGame(old))
                         List(_always, "FileSwaps")[target] = old;
                 }
@@ -585,7 +590,7 @@ public static partial class ModMover
                         continue;
 
                     asked.Add(Norm(StitchWriter.TexturePath(texture)));
-                    texture.Path = path.Replace($"/{from}/", $"/{to}/");
+                    texture.Path = Onto(path, from, to);
                     changed = true;
                 }
 
@@ -606,11 +611,14 @@ public static partial class ModMover
         private void TellAbout(Piece piece, out SortedSet<int> versions)
         {
             var to = To(piece);
-            var accessory = to[0] == 'a';
+            var accessory = piece.Id[0] == 'a';
             var glasses = ModModels.IsGlasses(piece.Key);
+            var other = ChangesSlot(piece);
+            var (newSlot, _) = ModModels.TargetOf($"{to}_{SlotOn(piece)}")!.Value;
             var (slot, id) = ModModels.TargetOf(piece.Key)!.Value;
             var target = int.Parse(to[1..]);
-            var (oldPath, newPath) = ($"chara/{(accessory ? "accessory" : "equipment")}/{piece.Id}/model/c0101{piece.Key}.mdl", $"chara/{(accessory ? "accessory" : "equipment")}/{to}/model/c0101{to}_{piece.Slot}.mdl");
+            var (oldPath, newPath) = ($"chara/{KindOf(piece.Id)}/{piece.Id}/model/c0101{piece.Key}.mdl", $"chara/{KindOf(to)}/{to}/model/c0101{to}_{SlotOn(piece)}.mdl");
+            var newKind = to[0] == 'a' ? "Accessory" : "Equipment";
             var kind = accessory ? "Accessory" : "Equipment";
             byte[]? Read(string file, string path)
                 => _game.Read(path);
@@ -642,7 +650,7 @@ public static partial class ModMover
                 => colors.Select(color => new JObject
                 {
                     ["Type"] = "Imc",
-                    ["Manipulation"] = new JObject { ["ObjectType"] = kind, ["PrimaryId"] = target, ["Variant"] = color, ["EquipSlot"] = slot, ["Entry"] = what.DeepClone() },
+                    ["Manipulation"] = new JObject { ["ObjectType"] = newKind, ["PrimaryId"] = target, ["Variant"] = color, ["EquipSlot"] = newSlot, ["Entry"] = what.DeepClone() },
                 });
 
             foreach (var data in _data)
@@ -657,7 +665,7 @@ public static partial class ModMover
                     Told(data).Add(change);
             }
 
-            if (!_always["Manipulations"].HasImc(target, slot, kind))
+            if (!_always["Manipulations"].HasImc(target, newSlot, newKind))
             {
                 foreach (var change in ForAll(entry))
                     Told(_always).Add(change);
@@ -665,16 +673,25 @@ public static partial class ModMover
 
             foreach (var group in groups)
             {
+                group["Identifier"]!["ObjectType"] = newKind;
+                group["Identifier"]!["EquipSlot"] = newSlot;
                 group["Identifier"]!["PrimaryId"] = target;
                 group["Identifier"]!["Variant"] = 1;
                 group["AllVariants"] = true;
             }
 
             // What the item hides, how a visor moves, and the extra bones. First as the game has it for the old item, then what the mod says.
-            if (!accessory && !glasses)
+            if (other)
+            {
+                if (newKind == "Equipment" && !IsGlassesId(to))
+                    Told(_always).Insert(0, HidesNothing(newSlot, target));
+            }
+            else if (!accessory && !glasses)
+            {
                 Told(_always).AddFirstAll(OfGame(slot, id, target));
+            }
 
-            var ringOf = slot switch { "Ears" => "DoNotHideEarrings", "Neck" => "DoNotHideNecklace", "Wrists" => "DoNotHideBracelets", "RFinger" => "DoNotHideRingR", "LFinger" => "DoNotHideRingL", _ => null };
+            var ringOf = KeepsVisible(slot);
             foreach (var data in _data)
             {
                 foreach (var change in (data["Manipulations"] as JArray)?.OfType<JObject>().ToList() ?? [])
@@ -688,15 +705,33 @@ public static partial class ModMover
                         case "Eqdp" when Number(what["SetId"]) == id && (string?)what["Slot"] == slot:
                             change.Remove();
                             break;
+                        // What it hid on the body, and its extra bones, only count in its own slot.
+                        case "Eqp" or "Est" when other && !accessory && Number(what["SetId"]) == id && (string?)what["Slot"] == slot:
+                        case "Gmp" when other && !accessory && slot == "Head" && Number(what["SetId"]) == id:
+                            change.Remove();
+                            break;
                         case "Eqp" or "Est" when !accessory && Number(what["SetId"]) == id && (string?)what["Slot"] == slot:
                         case "Gmp" when !accessory && slot == "Head" && Number(what["SetId"]) == id:
                             what["SetId"] = target;
                             break;
                         case "Atr" or "Shp" when what["Id"] != null && Number(what["Id"]) == id && (string?)what["Slot"] == (glasses ? "Glasses" : slot):
                             what["Id"] = target;
+                            if (other)
+                            {
+                                what["Slot"] = IsGlassesId(to) ? "Glasses" : newSlot;
+                                if ((string?)what["Attribute"] is { } attribute)
+                                    what["Attribute"] = PartOn(attribute, SlotOn(piece));
+                            }
+
                             break;
-                        case "GlobalEqp" when (string?)what["Type"] == ringOf && Number(what["Condition"]) == id:
-                            what["Condition"] = target;
+                        case "GlobalEqp" when ringOf != null && (string?)what["Type"] == ringOf && Number(what["Condition"]) == id:
+                            if (KeepsVisible(newSlot) is not { } rule)
+                            {
+                                change.Remove();
+                                break;
+                            }
+
+                            (what["Type"], what["Condition"]) = (rule, target);
                             break;
                     }
                 }
@@ -795,8 +830,8 @@ public static partial class ModMover
         /// <summary>Makes a piece work for the races that were asked for, and tells the game which models there are.</summary>
         private void AddRaces(Piece piece)
         {
-            var moved = _wish.Moves.TryGetValue(piece.Key, out var to) && to != piece.Id;
-            var key = moved ? $"{to}_{piece.Slot}" : piece.Key;
+            var moved = _wish.Moves.TryGetValue(piece.Key, out var to) && (to != piece.Id || ChangesSlot(piece));
+            var key = moved ? $"{to}_{SlotOn(piece)}" : piece.Key;
             var races = piece.Races.ToHashSet();
             var made = new List<ushort>();
             var models = ModelsOf(key).ToList();
@@ -937,6 +972,7 @@ public static partial class ModMover
         private Plan Finish(string name)
         {
             var copies = new Dictionary<string, (string From, string To)>(StringComparer.OrdinalIgnoreCase);
+            var changes = new Dictionary<string, (string From, string To, Func<byte[], byte[]> Change)>(StringComparer.OrdinalIgnoreCase);
             // The saves of this plugin become a normal part of the new mod, else it would mix them up with those of the old one.
             string Place(string relative)
                 => relative.StartsWith(ModOptionWriter.Folder + "\\", StringComparison.OrdinalIgnoreCase) ? "fits" + relative[ModOptionWriter.Folder.Length..] : relative;
@@ -948,6 +984,12 @@ public static partial class ModMover
                     var relative = ((string)file.Value!).Replace('/', '\\');
                     if (_written.ContainsKey(relative))
                         continue;
+
+                    if (_forSlot.TryGetValue(relative, out var slot))
+                    {
+                        changes.TryAdd(relative, (slot.Source, relative, slot.Change));
+                        continue;
+                    }
 
                     if (_reshaped.TryGetValue(relative, out var waiting))
                     {
@@ -992,7 +1034,7 @@ public static partial class ModMover
             _meta["LastWrite"] = DateTime.UtcNow.ToString("O");
             _meta["Name"] = name.Trim().Length > 0 ? name.Trim() : old;
             _meta["Description"] = $"Changed with Neuro Stitch, from: {old}\n\n{(string?)_meta["Description"]}".Trim();
-            return new Plan(_meta, copies.Values.ToList(), _written, _notes.Distinct().ToList()) { Scratch = Scratch };
+            return new Plan(_meta, copies.Values.ToList(), _written, _notes.Distinct().ToList()) { Scratch = Scratch, Changes = changes.Values.ToList() };
         }
     }
 

@@ -12,6 +12,15 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
 {
     private const int MaxFound = 200;
 
+    private static readonly (string Slot, string Name)[] WearSlots =
+    [
+        ("met", "Hat"), ("gls", "Glasses"), ("top", "Top"), ("glv", "Gloves"), ("dwn", "Legs"), ("sho", "Shoes"),
+        ("ear", "Earrings"), ("nek", "Necklace"), ("wrs", "Bracelets"), ("rir", "Right ring"), ("ril", "Left ring"), ("both", "Both rings"), ("choice", "Both, with a toggle"),
+    ];
+
+    // How many of them are in each row.
+    private static readonly int[] WearRows = [6, 3, 4];
+
     private sealed record Result(string Folder, string Name, string Problem, List<string> Notes, long Bytes = 0);
 
     private List<(string Folder, string Name)> _list = [];
@@ -24,6 +33,9 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
 
     // Only rings that change hands are in here.
     private readonly Dictionary<string, ModMover.Hands> _hands = [];
+
+    // The new slot of pieces that get another one, also while the item still has to be picked. A ring that only changes hands is not in here.
+    private readonly Dictionary<string, string> _slots = [];
     private string _open = string.Empty;
     private string _itemSearch = string.Empty;
     private string _name = string.Empty;
@@ -128,6 +140,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
         (_mod, _pieces, _open, _name, _message, _canTurnOff) = (mod, [], string.Empty, string.Empty, string.Empty, false);
         _moves.Clear();
         _hands.Clear();
+        _slots.Clear();
         _races.Clear();
         try
         {
@@ -153,64 +166,94 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
     /// <summary>Step 1: a button for each piece, that opens the list of items below it.</summary>
     private void DrawItems()
     {
-        NeuroStyle.Section("1. Which item", "Click a piece to put it on another item. Skip this if you only want more races.", NeuroStyle.Choice);
+        NeuroStyle.Section("1. Which item", "Click a piece to put it on another item, or pick another slot for it. Skip this if you only want more races.", NeuroStyle.Choice);
         foreach (var piece in _pieces)
         {
             using var id = Im.Id.Push(piece.Key);
             var slot = SlotOf(piece);
             var moved = _moves.TryGetValue(piece.Key, out var to);
-            if (NeuroStyle.Button($"{PieceName(piece)}: {(moved ? to.Name : $"stays on {ItemName(slot, piece.Id)}")}", "piece", moved ? NeuroStyle.Selected : NeuroStyle.Choice, Wide with { Y = 0 }))
+            var pick = !moved && _slots.ContainsKey(piece.Key);
+            if (NeuroStyle.Button($"{PieceName(piece)}: {(moved ? to.Name : pick ? "pick an item below" : $"stays on {ItemName(slot, piece.Id)}")}", "piece", moved ? NeuroStyle.Selected : NeuroStyle.Choice, Wide with { Y = 0 }))
                 (_open, _itemSearch) = (_open == piece.Key ? string.Empty : piece.Key, string.Empty);
-            if (CanSwitchHands(piece))
-                DrawHands(piece);
+            DrawWearAs(piece);
             if (_open == piece.Key)
-                DrawPicker(piece, slot);
+                DrawPicker(piece, _slots.GetValueOrDefault(piece.Key, slot));
         }
     }
 
-    /// <summary>A mod with a ring for each hand of the same item covers both already.</summary>
-    private bool CanSwitchHands(ModMover.Piece piece)
-        => piece.IsRing && !_pieces.Any(p => p.IsRing && p.Id == piece.Id && p.Key != piece.Key);
-
-    private ModMover.Hands HandsOf(ModMover.Piece piece)
-        => _hands.GetValueOrDefault(piece.Key, ModMover.OwnHand(piece));
-
-    /// <summary>The name of the slot, and for a ring the hands it will be on.</summary>
+    /// <summary>The name of the slot, and if that changes the new one.</summary>
     private string PieceName(ModMover.Piece piece)
-        => !_hands.TryGetValue(piece.Key, out var hands) ? ModModels.SlotName(piece.Key)
-            : hands switch { ModMover.Hands.Right => "Right ring", ModMover.Hands.Left => "Left ring", _ => "Both rings" };
+        => WornAs(piece) is var now && now == SlotOf(piece) ? ModModels.SlotName(piece.Key) : $"{ModModels.SlotName(piece.Key)}, worn as {WearSlots.First(s => s.Slot == now).Name.ToLowerInvariant()}";
 
-    /// <summary>For a ring: on which hand you can wear it.</summary>
-    private void DrawHands(ModMover.Piece piece)
+    /// <summary>The slot a piece gets, as in <see cref="WearSlots"/>.</summary>
+    private string WornAs(ModMover.Piece piece)
+        => _hands.GetValueOrDefault(piece.Key) is var hands && hands is ModMover.Hands.Both or ModMover.Hands.Choice ? hands == ModMover.Hands.Both ? "both" : "choice" : _slots.TryGetValue(piece.Key, out var slot) ? slot
+            : _hands.TryGetValue(piece.Key, out var hand) ? hand == ModMover.Hands.Left ? "ril" : "rir" : SlotOf(piece);
+
+    /// <summary>What you can wear a piece as: any slot, and a ring on both hands.</summary>
+    private void DrawWearAs(ModMover.Piece piece)
     {
-        if (NeuroNews.IsNew(NeuroNews.Hands))
+        if (NeuroNews.IsNew(NeuroNews.Slots))
         {
             Im.Text("NEW"u8, NeuroStyle.Peach);
             Im.Line.Same();
         }
 
         NeuroStyle.Note("Wear it as:");
-        var gap = Im.Style.ItemSpacing.X;
-        var size = new Vector2(MathF.Max(1f, (Im.ContentRegion.Available.X - 2f * gap) / 3f), 0f);
-        var now = HandsOf(piece);
-        foreach (var (hands, label) in ((ModMover.Hands, string)[])[(ModMover.Hands.Right, "Right ring"), (ModMover.Hands.Left, "Left ring"), (ModMover.Hands.Both, "Both")])
+        var now = WornAs(piece);
+        var first = 0;
+        foreach (var columns in WearRows)
         {
-            if (hands != ModMover.Hands.Right)
-                Im.Line.Same();
-            if (!NeuroStyle.Button(label, $"hands{(int)hands}", now == hands ? NeuroStyle.Selected : NeuroStyle.Choice, size))
-                continue;
+            var size = new Vector2(MathF.Max(1f, (Im.ContentRegion.Available.X - (columns - 1) * Im.Style.ItemSpacing.X) / columns), 0f);
+            for (var i = first; i < first + columns; i++)
+            {
+                if (i > first)
+                    Im.Line.Same();
+                var (slot, name) = WearSlots[i];
+                if (NeuroStyle.Button(name, $"wear{slot}", slot == now ? NeuroStyle.Selected : NeuroStyle.Choice, size) && slot != now)
+                    WearAs(piece, slot);
+                if (slot == "choice")
+                    CtrlHelper.AddHoverText("The new mod gets a list \"Ring hand\" in Penumbra: right ring, left ring or both.");
+            }
 
-            if (hands == ModMover.OwnHand(piece))
-                _hands.Remove(piece.Key);
-            else
-                _hands[piece.Key] = hands;
-            _message = string.Empty;
+            first += columns;
         }
+
+        if (now is "top" or "glv" or "dwn" or "sho" && now != SlotOf(piece))
+            NeuroStyle.Note("The game takes that part of your body from the clothes in this slot. If this mod has no skin there, you will see a gap. The other slots do not have that.");
+    }
+
+    /// <summary>Gives a piece another slot. Its item is forgotten if that is not one of the new slot, and the list opens to pick one.</summary>
+    private void WearAs(ModMover.Piece piece, string slot)
+    {
+        var hands = slot switch { "rir" => ModMover.Hands.Right, "ril" => ModMover.Hands.Left, "both" => ModMover.Hands.Both, "choice" => ModMover.Hands.Choice, _ => (ModMover.Hands)0 };
+        var wasRing = WornAs(piece) is "rir" or "ril" or "both" or "choice";
+        if (hands == 0 || !wasRing)
+            _moves.Remove(piece.Key);
+        _hands.Remove(piece.Key);
+        _slots.Remove(piece.Key);
+        _message = string.Empty;
+        if (piece.IsRing && hands != 0)
+        {
+            // A ring that stays a ring only changes hands, and can keep its item.
+            if (hands != ModMover.OwnHand(piece))
+                _hands[piece.Key] = hands;
+            return;
+        }
+
+        if (slot == SlotOf(piece))
+            return;
+
+        _slots[piece.Key] = slot is "both" or "choice" ? "rir" : slot;
+        if (slot is "both" or "choice")
+            _hands[piece.Key] = hands;
+        if (!_moves.ContainsKey(piece.Key))
+            (_open, _itemSearch) = (piece.Key, string.Empty);
     }
 
     /// <summary>The mods that change an item already, on any hand this piece will be on.</summary>
     private List<string> UsedBy(ModMover.Piece piece, string slot, string id)
-        => piece.IsRing ? ModMover.SlotsOf(piece, _hands).SelectMany(s => use.By(id, s)).Distinct().ToList() : use.By(id, slot).ToList();
+        => slot is "rir" or "ril" ? ModMover.SlotsOf(piece, _hands, _slots).SelectMany(s => use.By(id, s)).Distinct().ToList() : use.By(id, slot).ToList();
 
     /// <summary>The items of the game a piece can go to.</summary>
     private void DrawPicker(ModMover.Piece piece, string slot)
@@ -228,10 +271,14 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
         if (!list)
             return;
 
-        if (Im.Selectable($"Stays on its own item ({piece.Id})", !_moves.ContainsKey(piece.Key)))
-            Move(piece, null);
+        if (!_slots.ContainsKey(piece.Key))
+        {
+            if (Im.Selectable($"Stays on its own item ({piece.Id})", !_moves.ContainsKey(piece.Key)))
+                Move(piece, null);
+        }
+
         var search = _itemSearch.Trim();
-        var found = game.ItemsFor(slot).Where(i => i.Id != piece.Id && (search.Length == 0 || i.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || i.Id.Contains(search, StringComparison.OrdinalIgnoreCase)))
+        var found = game.ItemsFor(slot).Where(i => (i.Id != piece.Id || _slots.ContainsKey(piece.Key)) && (search.Length == 0 || i.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || i.Id.Contains(search, StringComparison.OrdinalIgnoreCase)))
             .Where(i => !use.OnlyFree || UsedBy(piece, slot, i.Id).Count == 0).Take(MaxFound + 1).ToList();
         foreach (var (name, id) in found.Take(MaxFound))
         {
@@ -256,8 +303,8 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
     /// <summary>Remembers the new item of a piece, or forgets it.</summary>
     private void Move(ModMover.Piece piece, (string Id, string Name)? to)
     {
-        // A ring is one item with a model for each hand, so both go along.
-        var together = piece.Slot is "rir" or "ril" ? _pieces.Where(p => p.Id == piece.Id && p.Slot is "rir" or "ril") : [piece];
+        // A ring is one item with a model for each hand, so both go along. Not if one of them is worn as something else.
+        var together = piece.IsRing && !_slots.ContainsKey(piece.Key) ? _pieces.Where(p => p.Id == piece.Id && p.IsRing && !_slots.ContainsKey(p.Key)) : [piece];
         foreach (var one in together)
         {
             if (to is { } item)
@@ -315,10 +362,11 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
     private void DrawMake()
     {
         NeuroStyle.Section("3. Make it", string.Empty, NeuroStyle.Choice);
-        var clash = ModMover.Clash(_pieces, _moves.ToDictionary(m => m.Key, m => m.Value.Id), _hands);
+        var clash = ModMover.Clash(_pieces, _moves.ToDictionary(m => m.Key, m => m.Value.Id), _hands, _slots);
         if (clash.Length > 0)
             NeuroStyle.Problem(clash);
-        var ready = clash.Length == 0 && (_moves.Count > 0 || _races.Count > 0 || _hands.Count > 0);
+        var pick = _slots.Keys.Any(s => !_moves.ContainsKey(s));
+        var ready = clash.Length == 0 && !pick && (_moves.Count > 0 || _races.Count > 0 || _hands.Count > 0);
         if (ready)
         {
             var name = _name.Length > 0 ? _name : AutoName;
@@ -332,7 +380,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
 
         using (Im.Disabled(!ready))
         {
-            if (NeuroStyle.Button(_making != null ? "Making it..." : ready ? "Make the new mod" : clash.Length > 0 ? "Pick another item first" : _pieces.Any(CanSwitchHands) ? "Pick an item, a hand or a race first" : "Pick an item or a race first", "makechange", NeuroStyle.Action, Wide))
+            if (NeuroStyle.Button(_making != null ? "Making it..." : ready ? "Make the new mod" : clash.Length > 0 ? "Pick another item first" : pick ? "Pick an item for the new slot first" : "Pick an item, a slot or a race first", "makechange", NeuroStyle.Action, Wide))
                 Make((_name.Length > 0 ? _name : AutoName).Trim());
         }
         CtrlHelper.AddHoverText("Makes a new mod and puts it in Penumbra, with the options you have chosen now.\nYour old mod is not changed.");
@@ -358,7 +406,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
 
             var root = live.ModRoot;
             var source = live.SourceOf(root, mod.Folder, mod.Name);
-            var wish = new ModMover.Wish(_moves.ToDictionary(m => m.Key, m => m.Value.Id), _races.ToList(), _hands.ToDictionary());
+            var wish = new ModMover.Wish(_moves.ToDictionary(m => m.Key, m => m.Value.Id), _races.ToList(), _hands.ToDictionary(), _slots.ToDictionary());
             (_message, _canTurnOff) = (string.Empty, false);
             _making = Task.Run(() =>
             {

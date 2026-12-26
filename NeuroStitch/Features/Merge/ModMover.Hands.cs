@@ -1,5 +1,6 @@
 using Newtonsoft.Json.Linq;
 using NeuroStitch.Features.Sculpt;
+using Penumbra.GameData.Files;
 
 namespace NeuroStitch.Features.Merge;
 
@@ -16,17 +17,20 @@ public static partial class ModMover
         Right = 1,
         Left = 2,
         Both = Right | Left,
+
+        /// <summary>Both, with a list in the new mod to pick the hand in Penumbra.</summary>
+        Choice = Both | 4,
     }
 
     /// <summary>The hand a ring is on in the mod.</summary>
     public static Hands OwnHand(Piece ring)
         => ring.Slot == "ril" ? Hands.Left : Hands.Right;
 
-    /// <summary>The slots a piece ends up in. Only a ring can have another one than its own.</summary>
-    public static IReadOnlyList<string> SlotsOf(Piece piece, IReadOnlyDictionary<string, Hands>? hands)
-        => piece.IsRing && hands != null && hands.TryGetValue(piece.Key, out var wish)
+    /// <summary>The slots a piece ends up in: one, or two for a ring on both hands.</summary>
+    public static IReadOnlyList<string> SlotsOf(Piece piece, IReadOnlyDictionary<string, Hands>? hands, IReadOnlyDictionary<string, string>? slots = null)
+        => SlotOn(piece, slots) is "rir" or "ril" && hands != null && hands.TryGetValue(piece.Key, out var wish)
             ? wish switch { Hands.Right => ["rir"], Hands.Left => ["ril"], _ => ["rir", "ril"] }
-            : [piece.Slot];
+            : [SlotOn(piece, slots)];
 
     private sealed partial class Work
     {
@@ -36,14 +40,15 @@ public static partial class ModMover
         /// </summary>
         private void SetHands(Piece piece)
         {
-            var slots = SlotsOf(piece, _wish.Hands);
-            var other = piece.Slot == "rir" ? "ril" : "rir";
-            if (!piece.IsRing || !slots.Contains(other))
+            var slots = SlotsOf(piece, _wish.Hands, _wish.Slots);
+            var own = SlotOn(piece);
+            var other = own == "rir" ? "ril" : "rir";
+            if (own is not ("rir" or "ril") || !slots.Contains(other))
                 return;
 
-            var stays = slots.Contains(piece.Slot);
+            var stays = slots.Contains(own);
             var item = _wish.Moves.GetValueOrDefault(piece.Key, piece.Id);
-            var key = $"{item}_{piece.Slot}";
+            var key = $"{item}_{own}";
             var (slot, id) = ModModels.TargetOf(key)!.Value;
             var otherSlot = ModModels.TargetOf($"{item}_{other}")!.Value.Slot;
 
@@ -87,6 +92,62 @@ public static partial class ModMover
 
             TellRaces(otherSlot, id, races, AllRaces.Select(r => r.Race));
             HandToggles(slot, id, otherSlot, stays);
+        }
+
+        /// <summary>
+        /// The list in the new mod to pick the hand: right, left or both. A hand that is off gets a ring without anything to see, above all other lists,
+        /// so every size and option of the mod works the same on either hand.
+        /// </summary>
+        private void AddHandList(Piece piece)
+        {
+            if (_wish.Hands?.GetValueOrDefault(piece.Key) != Hands.Choice || SlotOn(piece) is not ("rir" or "ril"))
+                return;
+
+            var item = _wish.Moves.GetValueOrDefault(piece.Key, piece.Id);
+            var models = ((string[])["rir", "ril"]).ToDictionary(s => s, s => ModelsOf($"{item}_{s}").Select(m => (Path: Norm(m.File.Name), File: ((string)m.File.Value!).Replace('/', '\\'))).ToList());
+            var source = models.Values.SelectMany(m => m).Select(m => _forSlot.TryGetValue(m.File, out var changed) ? changed.Source : _reshaped.GetValueOrDefault(m.File) ?? OnDisk(m.File)).FirstOrDefault(f => f != null);
+            if (source == null)
+            {
+                _notes.Add("There is no list to pick the hand, as the models of this ring could not be read. It is on both hands.");
+                return;
+            }
+
+            // Made from a model of the ring itself, so the game finds all it asks for.
+            var place = $"hands\\{item}_empty.mdl";
+            _forSlot[place] = (source, Empty);
+            JObject Option(string name, string? off)
+                => new()
+                {
+                    ["Id"] = Guid.NewGuid().ToString(), ["Name"] = name,
+                    ["Files"] = new JObject((off == null ? [] : models[off].Select(m => m.Path).Distinct()).Select(p => new JProperty(p, place))),
+                };
+            var groups = (JArray)_meta["Groups"]!;
+            var taken = groups.OfType<JObject>().Select(g => (string?)g["Name"]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var title = "Ring hand";
+            for (var n = 2; taken.Contains(title); n++)
+                title = $"Ring hand {n}";
+            var group = new JObject
+            {
+                ["Type"] = "Single", ["Id"] = Guid.NewGuid().ToString(), ["Name"] = title, ["Description"] = "On which hand you see it. Wear the ring on that hand.",
+                ["Priority"] = groups.OfType<JObject>().Select(g => Number(g["Priority"])).Append(0).Max() + 1, ["DefaultSettings"] = 2,
+                ["Options"] = new JArray(Option("Right ring", "ril"), Option("Left ring", "rir"), Option("Both", null)),
+            };
+            groups.Add(group);
+            _data.AddRange(ModMerger.DataOf(group));
+        }
+
+        /// <summary>The same model with nothing to see in it.</summary>
+        private static byte[] Empty(byte[] model)
+        {
+            var mdl = new MdlFile(model);
+            for (var l = 0; l < mdl.LodCount; l++)
+            {
+                var lod = mdl.Lods[l];
+                for (int m = lod.MeshIndex; m < Math.Min(lod.MeshIndex + lod.MeshCount, mdl.Meshes.Length); m++)
+                    Blank(mdl, l, mdl.Meshes[m].StartIndex, mdl.Meshes[m].IndexCount);
+            }
+
+            return mdl.Write();
         }
 
         /// <summary>

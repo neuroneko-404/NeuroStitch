@@ -12,11 +12,14 @@ public static class NeuroNews
 
     public const string Hands = "ring_hands";
 
+    public const string Slots = "any_slot";
+
     private static readonly (string Id, MainWindow.Page Page)[] All =
     [
         (Motion, MainWindow.Page.Emotes),
         (Battle, MainWindow.Page.Emotes),
         (Hands, MainWindow.Page.Change),
+        (Slots, MainWindow.Page.Change),
     ];
 
     public static bool IsNew(string id)
