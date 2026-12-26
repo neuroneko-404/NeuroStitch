@@ -37,8 +37,9 @@ public static partial class ModMover
     /// <param name="Races">The races it has to work for too.</param>
     /// <param name="Hands">The hands for each ring that changes hands, by the key of the piece. A ring that is not in it stays on its own.</param>
     /// <param name="Slots">The new slot for each piece that gets another one, by its key, such as "ear", or "gls" for glasses. Those have to be in the moves too.</param>
+    /// <param name="Drop">Rings to leave out, by the key of the piece: the second of two that are the same, see <see cref="SameOnBothHands"/>.</param>
     public sealed record Wish(IReadOnlyDictionary<string, string> Moves, IReadOnlyCollection<ushort> Races, IReadOnlyDictionary<string, Hands>? Hands = null,
-        IReadOnlyDictionary<string, string>? Slots = null);
+        IReadOnlyDictionary<string, string>? Slots = null, IReadOnlyCollection<string>? Drop = null);
 
     /// <param name="Read">Reads a file of the game.</param>
     /// <param name="InGame">Whether the game has a file.</param>
@@ -344,6 +345,8 @@ public static partial class ModMover
             foreach (var group in ((JArray)_meta["Groups"]!).OfType<JObject>())
                 ModMerger.Work.Choose(group, source.Chosen);
             _data = AllData(_meta).ToList();
+            foreach (var ring in wish.Drop ?? [])
+                Drop(ring);
             _pieces = PiecesOf(_meta);
             bool Moves(Piece p)
                 => wish.Moves.TryGetValue(p.Key, out var to) && (to != p.Id || ChangesSlot(p));

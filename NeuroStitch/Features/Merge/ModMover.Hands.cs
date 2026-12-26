@@ -32,8 +32,47 @@ public static partial class ModMover
             ? wish switch { Hands.Right => ["rir"], Hands.Left => ["ril"], _ => ["rir", "ril"] }
             : [SlotOn(piece, slots)];
 
+    /// <summary>
+    /// The items that have the very same ring on both hands in every option. Those are one thing to wear, so the page shows them as one.
+    /// </summary>
+    public static HashSet<string> SameOnBothHands(string folder)
+    {
+        var meta = ModMerger.Load(folder);
+        var pieces = PiecesOf(meta).Where(p => p.IsRing).GroupBy(p => p.Id).Where(g => g.Count() == 2).Select(g => g.Key).ToHashSet();
+        foreach (var data in AllData(meta))
+        {
+            var files = Entries(data, "Files").Concat(Entries(data, "FileSwaps")).Select(f => (Model: ModelRegex().Match(Norm(f.Name)), File: Norm((string)f.Value!))).Where(f => f.Model.Success).ToList();
+            HashSet<string> Of(string key)
+                => files.Where(f => f.Model.Groups["key"].Value == key).Select(f => $"{f.Model.Groups["race"].Value} {f.File}").ToHashSet();
+            pieces.RemoveWhere(id => !Of($"{id}_rir").SetEquals(Of($"{id}_ril")));
+        }
+
+        return pieces;
+    }
+
     private sealed partial class Work
     {
+        /// <summary>Takes a ring out of the copy of the options: its models, what is said about it, and its own toggles.</summary>
+        private void Drop(string key)
+        {
+            var (slot, id) = ModModels.TargetOf(key)!.Value;
+            foreach (var data in _data)
+            {
+                foreach (var entry in Entries(data, "Files").Concat(Entries(data, "FileSwaps")).Where(e => ModelRegex().Match(Norm(e.Name)) is { Success: true } m && m.Groups["key"].Value == key).ToList())
+                    entry.Remove();
+                foreach (var change in Changes(data).Where(c => IsAbout(c, slot, id)))
+                    change.Remove();
+            }
+
+            foreach (var group in ((JArray)_meta["Groups"]!).OfType<JObject>().Where(g => (string?)g["Type"] == "Imc" && g["Identifier"] is JObject what
+                         && (string?)what["ObjectType"] == "Accessory" && Number(what["PrimaryId"]) == id && (string?)what["EquipSlot"] == slot).ToList())
+            {
+                foreach (var data in ModMerger.DataOf(group))
+                    _data.Remove(data);
+                group.Remove();
+            }
+        }
+
         /// <summary>
         /// Gives the other hand everything an option has for this ring. If the ring leaves its own hand, all of it goes away there.
         /// Done last, so the ring is on its new item already and has all its races.

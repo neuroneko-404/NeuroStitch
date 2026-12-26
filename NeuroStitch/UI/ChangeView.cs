@@ -36,6 +36,9 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
 
     // The new slot of pieces that get another one, also while the item still has to be picked. A ring that only changes hands is not in here.
     private readonly Dictionary<string, string> _slots = [];
+
+    // Rings that are the same on both hands are one line on the page. Only the right one is in the pieces then, and its key is in here.
+    private readonly HashSet<string> _pairs = [];
     private string _open = string.Empty;
     private string _itemSearch = string.Empty;
     private string _name = string.Empty;
@@ -141,11 +144,21 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
         _moves.Clear();
         _hands.Clear();
         _slots.Clear();
+        _pairs.Clear();
         _races.Clear();
         try
         {
             _pieces = ModMover.PiecesOf(Path.Combine(live.ModRoot, mod.Folder));
             var folder = Path.Combine(live.ModRoot, mod.Folder);
+            foreach (var item in ModMover.SameOnBothHands(folder))
+            {
+                _pairs.Add($"{item}_rir");
+                _pieces.RemoveAll(p => p.Key == $"{item}_ril");
+            }
+
+            // With only one piece there is nothing to choose between, so its buttons are there at once.
+            if (_pieces.Count == 1)
+                _open = _pieces[0].Key;
             _weight = _pieces.Count == 0 ? null : Task.Run(() => ModMover.WeightOf(folder));
             if (_pieces.Count == 0)
                 (_message, _wrong) = ("This mod has no models of clothes or jewelry, so there is nothing to move. Mods that only change colors, hair, tails or bodies do not work here.", true);
@@ -175,20 +188,29 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
             var pick = !moved && _slots.ContainsKey(piece.Key);
             if (NeuroStyle.Button($"{PieceName(piece)}: {(moved ? to.Name : pick ? "pick an item below" : $"stays on {ItemName(slot, piece.Id)}")}", "piece", moved ? NeuroStyle.Selected : NeuroStyle.Choice, Wide with { Y = 0 }))
                 (_open, _itemSearch) = (_open == piece.Key ? string.Empty : piece.Key, string.Empty);
+            if (_open != piece.Key)
+                continue;
+
             DrawWearAs(piece);
-            if (_open == piece.Key)
-                DrawPicker(piece, _slots.GetValueOrDefault(piece.Key, slot));
+            DrawPicker(piece, _slots.GetValueOrDefault(piece.Key, slot));
         }
     }
 
     /// <summary>The name of the slot, and if that changes the new one.</summary>
     private string PieceName(ModMover.Piece piece)
-        => WornAs(piece) is var now && now == SlotOf(piece) ? ModModels.SlotName(piece.Key) : $"{ModModels.SlotName(piece.Key)}, worn as {WearSlots.First(s => s.Slot == now).Name.ToLowerInvariant()}";
+        => WornAs(piece) is var now && now == OwnSlot(piece) ? NameOf(now) : $"{NameOf(OwnSlot(piece))}, worn as {NameOf(now).ToLowerInvariant()}";
+
+    private static string NameOf(string slot)
+        => WearSlots.First(s => s.Slot == slot).Name;
 
     /// <summary>The slot a piece gets, as in <see cref="WearSlots"/>.</summary>
     private string WornAs(ModMover.Piece piece)
         => _hands.GetValueOrDefault(piece.Key) is var hands && hands is ModMover.Hands.Both or ModMover.Hands.Choice ? hands == ModMover.Hands.Both ? "both" : "choice" : _slots.TryGetValue(piece.Key, out var slot) ? slot
-            : _hands.TryGetValue(piece.Key, out var hand) ? hand == ModMover.Hands.Left ? "ril" : "rir" : SlotOf(piece);
+            : _hands.TryGetValue(piece.Key, out var hand) ? hand == ModMover.Hands.Left ? "ril" : "rir" : OwnSlot(piece);
+
+    /// <summary>The slot a piece has in the mod itself, as in <see cref="WearSlots"/>.</summary>
+    private string OwnSlot(ModMover.Piece piece)
+        => _pairs.Contains(piece.Key) ? "both" : SlotOf(piece);
 
     /// <summary>What you can wear a piece as: any slot, and a ring on both hands.</summary>
     private void DrawWearAs(ModMover.Piece piece)
@@ -236,7 +258,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
         if (piece.IsRing && hands != 0)
         {
             // A ring that stays a ring only changes hands, and can keep its item.
-            if (hands != ModMover.OwnHand(piece))
+            if (slot != OwnSlot(piece))
                 _hands[piece.Key] = hands;
             return;
         }
@@ -253,7 +275,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
 
     /// <summary>The mods that change an item already, on any hand this piece will be on.</summary>
     private List<string> UsedBy(ModMover.Piece piece, string slot, string id)
-        => slot is "rir" or "ril" ? ModMover.SlotsOf(piece, _hands, _slots).SelectMany(s => use.By(id, s)).Distinct().ToList() : use.By(id, slot).ToList();
+        => slot is "rir" or "ril" ? (WornAs(piece) == "both" ? ["rir", "ril"] : ModMover.SlotsOf(piece, _hands, _slots)).SelectMany(s => use.By(id, s)).Distinct().ToList() : use.By(id, slot).ToList();
 
     /// <summary>The items of the game a piece can go to.</summary>
     private void DrawPicker(ModMover.Piece piece, string slot)
@@ -390,6 +412,9 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
     private static string Size(long bytes)
         => bytes >= 1_000_000_000 ? $"{bytes / 1e9:0.0} GB" : $"{Math.Max(1, bytes / 1e6):0} MB";
 
+    private static string LeftOf(string pair)
+        => pair.Replace("_rir", "_ril");
+
     /// <summary>Makes the new mod in the background. <see cref="TakeResult"/> gives it to Penumbra when it is done.</summary>
     private void Make(string name)
     {
@@ -406,7 +431,12 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
 
             var root = live.ModRoot;
             var source = live.SourceOf(root, mod.Folder, mod.Name);
-            var wish = new ModMover.Wish(_moves.ToDictionary(m => m.Key, m => m.Value.Id), _races.ToList(), _hands.ToDictionary(), _slots.ToDictionary());
+            var moves = _moves.ToDictionary(m => m.Key, m => m.Value.Id);
+            // Of two rings that are the same, the left one goes along to another item. If the pair gets worn in another way, it is made from the right one.
+            var changed = _pairs.Where(p => _hands.ContainsKey(p) || _slots.ContainsKey(p)).ToList();
+            foreach (var pair in _pairs.Except(changed).Where(moves.ContainsKey).ToList())
+                moves[LeftOf(pair)] = moves[pair];
+            var wish = new ModMover.Wish(moves, _races.ToList(), _hands.ToDictionary(), _slots.ToDictionary(), changed.Select(LeftOf).ToList());
             (_message, _canTurnOff) = (string.Empty, false);
             _making = Task.Run(() =>
             {
