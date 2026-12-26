@@ -18,7 +18,7 @@ public static partial class ModMover
         Left = 2,
         Both = Right | Left,
 
-        /// <summary>Both, with a list in the new mod to pick the hand in Penumbra.</summary>
+        /// <summary>One hand at a time, with a switch in the new mod to swap them in Penumbra.</summary>
         Choice = Both | 4,
     }
 
@@ -35,9 +35,14 @@ public static partial class ModMover
     /// <summary>
     /// The items that have the very same ring on both hands in every option. Those are one thing to wear, so the page shows them as one.
     /// </summary>
-    public static HashSet<string> SameOnBothHands(string folder)
+    /// <returns>The item of each, and whether the mod has a switch to swap the hand.</returns>
+    public static Dictionary<string, bool> SameOnBothHands(string folder)
     {
         var meta = ModMerger.Load(folder);
+        var lists = ((JArray)meta["Groups"]!).OfType<JObject>().Where(IsHandList).ToList();
+        // The list of this plugin puts an empty ring on one hand, so without it both are the same.
+        foreach (var list in lists)
+            list.Remove();
         var pieces = PiecesOf(meta).Where(p => p.IsRing).GroupBy(p => p.Id).Where(g => g.Count() == 2).Select(g => g.Key).ToHashSet();
         foreach (var data in AllData(meta))
         {
@@ -47,8 +52,16 @@ public static partial class ModMover
             pieces.RemoveWhere(id => !Of($"{id}_rir").SetEquals(Of($"{id}_ril")));
         }
 
-        return pieces;
+        return pieces.ToDictionary(id => id, id => lists.Any(l => IsAboutItem(l, id)));
     }
+
+    /// <summary>Whether a list of a mod is the one this plugin made to pick the hand.</summary>
+    private static bool IsHandList(JObject group)
+        => ((string?)group["Name"])?.StartsWith("Ring hand", StringComparison.Ordinal) == true
+            && ModMerger.DataOf(group).SelectMany(d => Entries(d, "Files")).Select(f => Norm((string)f.Value!)).ToList() is { Count: > 0 } files && files.All(f => f.EndsWith("_empty.mdl", StringComparison.Ordinal));
+
+    private static bool IsAboutItem(JObject list, string id)
+        => ModMerger.DataOf(list).SelectMany(d => Entries(d, "Files")).Any(f => Norm(f.Name).Contains($"/{id}/", StringComparison.Ordinal));
 
     private sealed partial class Work
     {
@@ -56,6 +69,7 @@ public static partial class ModMover
         private void Drop(string key)
         {
             var (slot, id) = ModModels.TargetOf(key)!.Value;
+            var lists = ((JArray)_meta["Groups"]!).OfType<JObject>().Where(g => IsHandList(g) && IsAboutItem(g, key[..5])).ToHashSet();
             foreach (var data in _data)
             {
                 foreach (var entry in Entries(data, "Files").Concat(Entries(data, "FileSwaps")).Where(e => ModelRegex().Match(Norm(e.Name)) is { Success: true } m && m.Groups["key"].Value == key).ToList())
@@ -64,7 +78,8 @@ public static partial class ModMover
                     change.Remove();
             }
 
-            foreach (var group in ((JArray)_meta["Groups"]!).OfType<JObject>().Where(g => (string?)g["Type"] == "Imc" && g["Identifier"] is JObject what
+            // Looked up before, as its files are about the ring that is taken out.
+            foreach (var group in ((JArray)_meta["Groups"]!).OfType<JObject>().Where(g => lists.Contains(g) || (string?)g["Type"] == "Imc" && g["Identifier"] is JObject what
                          && (string?)what["ObjectType"] == "Accessory" && Number(what["PrimaryId"]) == id && (string?)what["EquipSlot"] == slot).ToList())
             {
                 foreach (var data in ModMerger.DataOf(group))
@@ -134,7 +149,7 @@ public static partial class ModMover
         }
 
         /// <summary>
-        /// The list in the new mod to pick the hand: right, left or both. A hand that is off gets a ring without anything to see, above all other lists,
+        /// The switch in the new mod to swap the hand: right or left. A hand that is off gets a ring without anything to see, above all other lists,
         /// so every size and option of the mod works the same on either hand.
         /// </summary>
         private void AddHandList(Piece piece)
@@ -147,18 +162,18 @@ public static partial class ModMover
             var source = models.Values.SelectMany(m => m).Select(m => _forSlot.TryGetValue(m.File, out var changed) ? changed.Source : _reshaped.GetValueOrDefault(m.File) ?? OnDisk(m.File)).FirstOrDefault(f => f != null);
             if (source == null)
             {
-                _notes.Add("There is no list to pick the hand, as the models of this ring could not be read. It is on both hands.");
+                _notes.Add("There is no switch to swap the hand, as the models of this ring could not be read. It is on both hands.");
                 return;
             }
 
             // Made from a model of the ring itself, so the game finds all it asks for.
             var place = $"hands\\{item}_empty.mdl";
             _forSlot[place] = (source, Empty);
-            JObject Option(string name, string? off)
+            JObject Option(string name, string off)
                 => new()
                 {
                     ["Id"] = Guid.NewGuid().ToString(), ["Name"] = name,
-                    ["Files"] = new JObject((off == null ? [] : models[off].Select(m => m.Path).Distinct()).Select(p => new JProperty(p, place))),
+                    ["Files"] = new JObject(models[off].Select(m => m.Path).Distinct().Select(p => new JProperty(p, place))),
                 };
             var groups = (JArray)_meta["Groups"]!;
             var taken = groups.OfType<JObject>().Select(g => (string?)g["Name"]).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -167,9 +182,9 @@ public static partial class ModMover
                 title = $"Ring hand {n}";
             var group = new JObject
             {
-                ["Type"] = "Single", ["Id"] = Guid.NewGuid().ToString(), ["Name"] = title, ["Description"] = "On which hand you see it. Wear the ring on that hand.",
-                ["Priority"] = groups.OfType<JObject>().Select(g => Number(g["Priority"])).Append(0).Max() + 1, ["DefaultSettings"] = 2,
-                ["Options"] = new JArray(Option("Right ring", "ril"), Option("Left ring", "rir"), Option("Both", null)),
+                ["Type"] = "Single", ["Id"] = Guid.NewGuid().ToString(), ["Name"] = title, ["Description"] = "On which hand you see it. Wear the ring on that hand too.",
+                ["Priority"] = groups.OfType<JObject>().Select(g => Number(g["Priority"])).Append(0).Max() + 1, ["DefaultSettings"] = SlotOn(piece) == "ril" ? 1 : 0,
+                ["Options"] = new JArray(Option("Right ring", "ril"), Option("Left ring", "rir")),
             };
             groups.Add(group);
             _data.AddRange(ModMerger.DataOf(group));
@@ -190,7 +205,8 @@ public static partial class ModMover
         }
 
         /// <summary>
-        /// The toggles of Penumbra that hide parts of a model are for one slot each. So with both hands the other one gets its own.
+        /// The toggles of Penumbra that hide parts of a model are for one slot each. With both hands they become ticks that work for both at once,
+        /// see <see cref="ForBothHands"/>. Only if that is not possible, the other hand gets its own.
         /// </summary>
         private void HandToggles(string slot, int id, string otherSlot, bool stays)
         {
@@ -201,6 +217,13 @@ public static partial class ModMover
                 if (!stays)
                 {
                     group["Identifier"]!["EquipSlot"] = otherSlot;
+                    continue;
+                }
+
+                if (ForBothHands(group, id, slot, otherSlot) is { } both)
+                {
+                    group.Replace(both);
+                    _data.AddRange(((JArray)both["Containers"]!).OfType<JObject>());
                     continue;
                 }
 
@@ -222,6 +245,58 @@ public static partial class ModMover
                 group.AddAfterSelf(copy);
                 _notes.Add($"The toggles in \"{(string?)group["Name"]}\" are there twice now, as Penumbra needs its own for each hand. The ones for the other hand are in \"{name}\".");
             }
+        }
+
+        /// <summary>
+        /// The same ticks as a list of Penumbra that says for every combination of ticks what shows, on both hands. It keeps its name, place and choices.
+        /// </summary>
+        /// <returns>Null if there are too many ticks for that, or one that turns the whole list off.</returns>
+        private JObject? ForBothHands(JObject group, int id, string slot, string otherSlot)
+        {
+            var options = (group["Options"] as JArray)?.OfType<JObject>().ToList() ?? [];
+            if (options.Count is 0 or > 6 || options.Any(o => (bool?)o["IsDisableSubMod"] == true) || group["DefaultEntry"] is not JObject entry)
+                return null;
+
+            // The colors of the item it is about. Some lists only switch parts, and leave the rest as the game has it for each color.
+            var game = StitchWriter.Entries($"chara/accessory/a{id:D4}/model/c0101a{id:D4}_{(slot == "RFinger" ? "rir" : "ril")}.mdl", (_, path) => _game.Read(path)).Where(e => e.Variant > 0).ToList();
+            var own = Math.Max(1, Number(group["Identifier"]!["Variant"]));
+            var colors = (bool?)group["AllVariants"] == true && game.Count > 0 ? game.Select(e => e.Variant).ToList() : [own];
+            var onlyParts = (bool?)group["OnlyAttributes"] == true;
+            var containers = new JArray();
+            for (var ticks = 0; ticks < 1 << options.Count; ticks++)
+            {
+                // A tick switches its parts over: what is on without it goes off.
+                var mask = Number(entry["AttributeMask"]);
+                for (var i = 0; i < options.Count; i++)
+                    mask ^= (ticks >> i & 1) != 0 ? Math.Max(0, Number(options[i]["AttributeMask"])) : 0;
+                var changes = new JArray();
+                foreach (var color in colors)
+                {
+                    var what = onlyParts && game.FirstOrDefault(e => e.Variant == color).Entry is { } known ? ImcEntry(known) : (JObject)entry.DeepClone();
+                    what["AttributeMask"] = mask;
+                    foreach (var hand in (string[])[slot, otherSlot])
+                        changes.Add(new JObject
+                        {
+                            ["Type"] = "Imc",
+                            ["Manipulation"] = new JObject { ["ObjectType"] = "Accessory", ["PrimaryId"] = id, ["Variant"] = color, ["EquipSlot"] = hand, ["Entry"] = what.DeepClone() },
+                        });
+                }
+
+                containers.Add(new JObject { ["Manipulations"] = changes });
+            }
+
+            var made = (JObject)group.DeepClone();
+            made["Type"] = "Combining";
+            foreach (var gone in (string[])["Identifier", "DefaultEntry", "AllVariants", "OnlyAttributes"])
+                made.Remove(gone);
+            foreach (var option in ((JArray)made["Options"]!).OfType<JObject>())
+            {
+                option.Remove("AttributeMask");
+                option.Remove("IsDisableSubMod");
+            }
+
+            made["Containers"] = containers;
+            return made;
         }
 
         private static List<JObject> Changes(JObject data)

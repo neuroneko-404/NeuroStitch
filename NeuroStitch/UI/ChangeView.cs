@@ -15,7 +15,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
     private static readonly (string Slot, string Name)[] WearSlots =
     [
         ("met", "Hat"), ("gls", "Glasses"), ("top", "Top"), ("glv", "Gloves"), ("dwn", "Legs"), ("sho", "Shoes"),
-        ("ear", "Earrings"), ("nek", "Necklace"), ("wrs", "Bracelets"), ("rir", "Right ring"), ("ril", "Left ring"), ("both", "Both rings"), ("choice", "Both, with a toggle"),
+        ("ear", "Earrings"), ("nek", "Necklace"), ("wrs", "Bracelets"), ("rir", "Right ring"), ("ril", "Left ring"), ("both", "Both rings"), ("choice", "Left / right switch"),
     ];
 
     // How many of them are in each row.
@@ -38,7 +38,8 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
     private readonly Dictionary<string, string> _slots = [];
 
     // Rings that are the same on both hands are one line on the page. Only the right one is in the pieces then, and its key is in here.
-    private readonly HashSet<string> _pairs = [];
+    // With it: whether the mod has something to switch between the hands already.
+    private readonly Dictionary<string, bool> _pairs = [];
     private string _open = string.Empty;
     private string _itemSearch = string.Empty;
     private string _name = string.Empty;
@@ -150,9 +151,9 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
         {
             _pieces = ModMover.PiecesOf(Path.Combine(live.ModRoot, mod.Folder));
             var folder = Path.Combine(live.ModRoot, mod.Folder);
-            foreach (var item in ModMover.SameOnBothHands(folder))
+            foreach (var (item, toggle) in ModMover.SameOnBothHands(folder))
             {
-                _pairs.Add($"{item}_rir");
+                _pairs[$"{item}_rir"] = toggle;
                 _pieces.RemoveAll(p => p.Key == $"{item}_ril");
             }
 
@@ -211,7 +212,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
 
     /// <summary>The slot a piece has in the mod itself, as in <see cref="WearSlots"/>.</summary>
     private string OwnSlot(ModMover.Piece piece)
-        => _pairs.Contains(piece.Key) ? "both" : SlotOf(piece);
+        => _pairs.TryGetValue(piece.Key, out var toggle) ? toggle ? "choice" : "both" : SlotOf(piece);
 
     /// <summary>What you can wear a piece as: any slot, and a ring on both hands.</summary>
     private void DrawWearAs(ModMover.Piece piece)
@@ -233,10 +234,10 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
                 if (i > first)
                     Im.Line.Same();
                 var (slot, name) = WearSlots[i];
-                if (NeuroStyle.Button(name, $"wear{slot}", slot == now ? NeuroStyle.Selected : NeuroStyle.Choice, size) && slot != now)
+                if (NeuroStyle.Button(name, $"wear{slot}", slot == now ? NeuroStyle.Selected : NeuroStyle.Choice, size) && (slot != now || _pairs.ContainsKey(piece.Key)))
                     WearAs(piece, slot);
                 if (slot == "choice")
-                    CtrlHelper.AddHoverText("The new mod gets a list \"Ring hand\" in Penumbra: right ring, left ring or both.");
+                    CtrlHelper.AddHoverText("The new mod gets a switch \"Ring hand\" in Penumbra: right ring or left ring.\nWith Both rings it always works on both hands, without a switch.");
             }
 
             first += columns;
@@ -259,7 +260,8 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
         if (piece.IsRing && hands != 0)
         {
             // A ring that stays a ring only changes hands, and can keep its item.
-            if (slot != OwnSlot(piece))
+            // A pair can also be made again as it is, so that every tick works on both hands.
+            if (slot != OwnSlot(piece) || _pairs.ContainsKey(piece.Key))
                 _hands[piece.Key] = hands;
             return;
         }
@@ -276,7 +278,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
 
     /// <summary>The mods that change an item already, on any hand this piece will be on.</summary>
     private List<string> UsedBy(ModMover.Piece piece, string slot, string id)
-        => slot is "rir" or "ril" ? (WornAs(piece) == "both" ? ["rir", "ril"] : ModMover.SlotsOf(piece, _hands, _slots)).SelectMany(s => use.By(id, s)).Distinct().ToList() : use.By(id, slot).ToList();
+        => slot is "rir" or "ril" ? (WornAs(piece) is "both" or "choice" ? ["rir", "ril"] : ModMover.SlotsOf(piece, _hands, _slots)).SelectMany(s => use.By(id, s)).Distinct().ToList() : use.By(id, slot).ToList();
 
     /// <summary>The items of the game a piece can go to.</summary>
     private void DrawPicker(ModMover.Piece piece, string slot)
@@ -439,11 +441,11 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
             var root = live.ModRoot;
             var source = live.SourceOf(root, mod.Folder, mod.Name);
             var moves = _moves.ToDictionary(m => m.Key, m => m.Value.Id);
-            // Of two rings that are the same, the left one goes along to another item. If the pair gets worn in another way, it is made from the right one.
-            var changed = _pairs.Where(p => _hands.ContainsKey(p) || _slots.ContainsKey(p)).ToList();
-            foreach (var pair in _pairs.Except(changed).Where(moves.ContainsKey).ToList())
-                moves[LeftOf(pair)] = moves[pair];
-            var wish = new ModMover.Wish(moves, _races.ToList(), _hands.ToDictionary(), _slots.ToDictionary(), changed.Select(LeftOf).ToList());
+            // Two rings that are the same are both made from the right one, so a tick always works on both hands.
+            var hands = _hands.ToDictionary();
+            foreach (var (pair, toggle) in _pairs.Where(p => !_slots.ContainsKey(p.Key)))
+                hands.TryAdd(pair, toggle ? ModMover.Hands.Choice : ModMover.Hands.Both);
+            var wish = new ModMover.Wish(moves, _races.ToList(), hands, _slots.ToDictionary(), _pairs.Keys.Select(LeftOf).ToList());
             (_message, _canTurnOff) = (string.Empty, false);
             _making = Task.Run(() =>
             {
