@@ -206,7 +206,7 @@ public static partial class ModMover
 
         /// <summary>
         /// The toggles of Penumbra that hide parts of a model are for one slot each. With both hands they become ticks that work for both at once,
-        /// see <see cref="ForBothHands"/>. Only if that is not possible, the other hand gets its own.
+        /// see <see cref="AsCombinations"/>. Only if that is not possible, the other hand gets its own.
         /// </summary>
         private void HandToggles(string slot, int id, string otherSlot, bool stays)
         {
@@ -220,7 +220,7 @@ public static partial class ModMover
                     continue;
                 }
 
-                if (ForBothHands(group, id, slot, otherSlot) is { } both)
+                if (AsCombinations(group, "Accessory", id, [slot, otherSlot], $"chara/accessory/a{id:D4}/model/c0101a{id:D4}_{(slot == "RFinger" ? "rir" : "ril")}.mdl") is { } both)
                 {
                     group.Replace(both);
                     _data.AddRange(((JArray)both["Containers"]!).OfType<JObject>());
@@ -248,17 +248,19 @@ public static partial class ModMover
         }
 
         /// <summary>
-        /// The same ticks as a list of Penumbra that says for every combination of ticks what shows, on both hands. It keeps its name, place and choices.
+        /// The same ticks as a list of Penumbra that says for every combination of ticks what shows, such as on both hands. It keeps its name, place and choices.
         /// </summary>
+        /// <param name="slots">The slots it is about, as Penumbra calls them.</param>
+        /// <param name="model">A model of the item, to look up the colors it has.</param>
         /// <returns>Null if there are too many ticks for that, or one that turns the whole list off.</returns>
-        private JObject? ForBothHands(JObject group, int id, string slot, string otherSlot)
+        private JObject? AsCombinations(JObject group, string kind, int id, string[] slots, string model)
         {
             var options = (group["Options"] as JArray)?.OfType<JObject>().ToList() ?? [];
             if (options.Count is 0 or > 6 || options.Any(o => (bool?)o["IsDisableSubMod"] == true) || group["DefaultEntry"] is not JObject entry)
                 return null;
 
             // The colors of the item it is about. Some lists only switch parts, and leave the rest as the game has it for each color.
-            var game = StitchWriter.Entries($"chara/accessory/a{id:D4}/model/c0101a{id:D4}_{(slot == "RFinger" ? "rir" : "ril")}.mdl", (_, path) => _game.Read(path)).Where(e => e.Variant > 0).ToList();
+            var game = StitchWriter.Entries(model, (_, path) => _game.Read(path)).Where(e => e.Variant > 0).ToList();
             var own = Math.Max(1, Number(group["Identifier"]!["Variant"]));
             var colors = (bool?)group["AllVariants"] == true && game.Count > 0 ? game.Select(e => e.Variant).ToList() : [own];
             var onlyParts = (bool?)group["OnlyAttributes"] == true;
@@ -274,11 +276,11 @@ public static partial class ModMover
                 {
                     var what = onlyParts && game.FirstOrDefault(e => e.Variant == color).Entry is { } known ? ImcEntry(known) : (JObject)entry.DeepClone();
                     what["AttributeMask"] = mask;
-                    foreach (var hand in (string[])[slot, otherSlot])
+                    foreach (var slot in slots)
                         changes.Add(new JObject
                         {
                             ["Type"] = "Imc",
-                            ["Manipulation"] = new JObject { ["ObjectType"] = "Accessory", ["PrimaryId"] = id, ["Variant"] = color, ["EquipSlot"] = hand, ["Entry"] = what.DeepClone() },
+                            ["Manipulation"] = new JObject { ["ObjectType"] = kind, ["PrimaryId"] = id, ["Variant"] = color, ["EquipSlot"] = slot, ["Entry"] = what.DeepClone() },
                         });
                 }
 

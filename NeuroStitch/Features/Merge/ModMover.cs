@@ -390,6 +390,7 @@ public static partial class ModMover
                 SetSlot(piece);
             foreach (var piece in _pieces)
                 AddHandList(piece);
+            HintRedraw();
             return Finish(name);
         }
 
@@ -723,7 +724,7 @@ public static partial class ModMover
                             {
                                 what["Slot"] = IsGlassesId(to) ? "Glasses" : newSlot;
                                 if ((string?)what["Attribute"] is { } attribute)
-                                    what["Attribute"] = PartOn(attribute, SlotOn(piece));
+                                    what["Attribute"] = PartOn(attribute, IsGlassesId(to) ? "gls" : SlotOn(piece));
                             }
 
                             break;

@@ -41,6 +41,15 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
     // With it: whether the mod has something to switch between the hands already.
     private readonly Dictionary<string, bool> _pairs = [];
     private string _open = string.Empty;
+
+    // Only items of this slot are in the list, "ring" for all rings. Empty for everything.
+    private string _filter = string.Empty;
+
+    // How a piece is worn once it goes on a ring, by its key.
+    private readonly Dictionary<string, string> _ringAs = [];
+    private List<(string Slot, string Name, string Id)> _found = [];
+    private string _foundFor = string.Empty;
+    private long _foundAt = long.MinValue / 2;
     private string _itemSearch = string.Empty;
     private string _name = string.Empty;
     private Task<Result>? _making;
@@ -146,6 +155,8 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
         _hands.Clear();
         _slots.Clear();
         _pairs.Clear();
+        _ringAs.Clear();
+        _filter = string.Empty;
         _races.Clear();
         try
         {
@@ -180,8 +191,8 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
     /// <summary>Step 2: a button for each piece, that opens the list of items below it.</summary>
     private void DrawItems()
     {
-        NeuroStyle.Section("2. Onto what", _pieces.Count > 1 ? "Click a piece, pick what you want to wear it as, then the item. Skip this if you only want more races."
-            : "Pick what you want to wear it as, then the item. Skip this if you only want more races.", NeuroStyle.Choice);
+        NeuroStyle.Section("2. Onto what", _pieces.Count > 1 ? "Click a piece, then the item to put it on. Skip this if you only want more races."
+            : "Click the item to put it on. Skip this if you only want more races.", NeuroStyle.Choice);
         foreach (var piece in _pieces)
         {
             using var id = Im.Id.Push(piece.Key);
@@ -189,12 +200,12 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
             var moved = _moves.TryGetValue(piece.Key, out var to);
             var pick = !moved && _slots.ContainsKey(piece.Key);
             if (NeuroStyle.Button($"{PieceName(piece)}: {(moved ? to.Name : pick ? "pick an item below" : $"stays on {ItemName(slot, piece.Id)}")}", "piece", moved ? NeuroStyle.Selected : NeuroStyle.Choice, Wide with { Y = 0 }))
-                (_open, _itemSearch) = (_open == piece.Key ? string.Empty : piece.Key, string.Empty);
+                (_open, _itemSearch, _filter) = (_open == piece.Key ? string.Empty : piece.Key, string.Empty, string.Empty);
             if (_open != piece.Key)
                 continue;
 
             DrawWearAs(piece);
-            DrawPicker(piece, _slots.GetValueOrDefault(piece.Key, slot));
+            DrawPicker(piece);
         }
     }
 
@@ -223,8 +234,8 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
             Im.Line.Same();
         }
 
-        NeuroStyle.Note("Wear it as:");
-        var now = WornAs(piece);
+        NeuroStyle.Note("The list below has everything. Click one of these to see only that kind:");
+        var now = RingAs(piece);
         var first = 0;
         foreach (var columns in WearRows)
         {
@@ -234,8 +245,12 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
                 if (i > first)
                     Im.Line.Same();
                 var (slot, name) = WearSlots[i];
-                if (NeuroStyle.Button(name, $"wear{slot}", slot == now ? NeuroStyle.Selected : NeuroStyle.Choice, size) && (slot != now || _pairs.ContainsKey(piece.Key)))
-                    WearAs(piece, slot);
+                var ring = IsRing(slot);
+                var on = ring ? _filter.Length == 0 && IsRing(WornAs(piece)) && slot == now || _filter == "ring" && slot == now : _filter == slot;
+                if (NeuroStyle.Button(name, $"wear{slot}", on ? NeuroStyle.Selected : NeuroStyle.Choice, size))
+                    PressSlot(piece, slot);
+                if (!ring)
+                    CtrlHelper.AddHoverText("Shows only these items in the list. Click it again to see everything.");
                 if (slot == "choice")
                     CtrlHelper.AddHoverText("The new mod gets a switch \"Ring hand\" in Penumbra: right ring or left ring.\nWith Both rings it always works on both hands, without a switch.");
             }
@@ -243,8 +258,70 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
             first += columns;
         }
 
-        if (now is "top" or "glv" or "dwn" or "sho" && now != SlotOf(piece))
+        var bare = _filter.Length > 0 ? _filter : WornAs(piece);
+        if (bare is "top" or "glv" or "dwn" or "sho" && bare != SlotOf(piece))
             NeuroStyle.Note("The game takes that part of your body from the clothes in this slot. If this mod has no skin there, you will see a gap. The other slots do not have that.");
+    }
+
+    private static bool IsRing(string slot)
+        => slot is "rir" or "ril" or "both" or "choice";
+
+    /// <summary>How a piece is worn when it goes on a ring: what was clicked last, else as it is in the mod.</summary>
+    private string RingAs(ModMover.Piece piece)
+        => _ringAs.GetValueOrDefault(piece.Key) ?? (IsRing(WornAs(piece)) ? WornAs(piece) : piece.IsRing ? OwnSlot(piece) : "both");
+
+    /// <summary>A click on one of the buttons. The kinds only filter the list. The rings also say on which hand, which counts at once for something that is a ring already.</summary>
+    private void PressSlot(ModMover.Piece piece, string slot)
+    {
+        if (!IsRing(slot))
+        {
+            _filter = _filter == slot ? string.Empty : slot;
+            return;
+        }
+
+        var same = RingAs(piece) == slot;
+        _filter = same && _filter == "ring" ? string.Empty : "ring";
+        _ringAs[piece.Key] = slot;
+        if (IsRing(WornAs(piece)))
+            WearAs(piece, slot);
+    }
+
+    /// <summary>Puts a piece on an item of the list, in the slot of that item.</summary>
+    private void PutOn(ModMover.Piece piece, (string Slot, string Name, string Id) item, string name)
+    {
+        var slot = item.Slot == "rir" ? RingAs(piece) : item.Slot;
+        if (slot != WornAs(piece))
+            WearAs(piece, slot);
+        Move(piece, (item.Id, name));
+    }
+
+    /// <summary>Back to how it is in the mod.</summary>
+    private void Stay(ModMover.Piece piece)
+    {
+        if (_slots.Remove(piece.Key))
+            _hands.Remove(piece.Key);
+        Move(piece, null);
+    }
+
+    /// <summary>
+    /// The items for the list: of all slots, or only those of the button that is on. Looked up twice a second at most, as there are thousands.
+    /// </summary>
+    private List<(string Slot, string Name, string Id)> FoundFor(ModMover.Piece piece)
+    {
+        var search = _itemSearch.Trim();
+        var asked = $"{piece.Key}|{_filter}|{RingAs(piece)}|{use.OnlyFree}|{search}";
+        var now = Environment.TickCount64;
+        if (asked == _foundFor && now - _foundAt < 500)
+            return _found;
+
+        (_foundFor, _foundAt) = (asked, now);
+        var own = SlotOf(piece) == "ril" ? "rir" : SlotOf(piece);
+        // Rings are one kind of item, whatever hand they are on.
+        _found = WearSlots.Select(s => s.Slot).Where(s => s is not ("ril" or "both" or "choice") && (_filter.Length == 0 || s == (_filter == "ring" ? "rir" : _filter)))
+            .SelectMany(s => game.ItemsFor(s).Where(i => (i.Id != piece.Id || s != own)
+                && (search.Length == 0 || i.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || i.Id.Contains(search, StringComparison.OrdinalIgnoreCase))).Select(i => (Slot: s, i.Name, i.Id)))
+            .Where(i => !use.OnlyFree || UsedBy(piece, i.Slot, i.Id).Count == 0).OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase).Take(MaxFound + 1).ToList();
+        return _found;
     }
 
     /// <summary>Gives a piece another slot. Its item is forgotten if that is not one of the new slot, and the list opens to pick one.</summary>
@@ -278,13 +355,13 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
 
     /// <summary>The mods that change an item already, on any hand this piece will be on.</summary>
     private List<string> UsedBy(ModMover.Piece piece, string slot, string id)
-        => slot is "rir" or "ril" ? (WornAs(piece) is "both" or "choice" ? ["rir", "ril"] : ModMover.SlotsOf(piece, _hands, _slots)).SelectMany(s => use.By(id, s)).Distinct().ToList() : use.By(id, slot).ToList();
+        => slot is "rir" ? (RingAs(piece) is var hand && hand is "both" or "choice" ? (string[])["rir", "ril"] : [hand]).SelectMany(s => use.By(id, s)).Distinct().ToList() : use.By(id, slot).ToList();
 
     /// <summary>The items of the game a piece can go to.</summary>
-    private void DrawPicker(ModMover.Piece piece, string slot)
+    private void DrawPicker(ModMover.Piece piece)
     {
         Im.Item.SetNextWidthFull();
-        Im.Input.Text("##itemsearch"u8, ref _itemSearch, "Search items of the game..."u8, maxLength: 64);
+        Im.Input.Text("##itemsearch"u8, ref _itemSearch, "Search everything: hats, glasses, clothes, jewelry..."u8, maxLength: 64);
         use.DrawTick();
         if (use.OnlyFree && !use.Known)
         {
@@ -296,23 +373,20 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
         if (!list)
             return;
 
-        if (!_slots.ContainsKey(piece.Key))
-        {
-            if (Im.Selectable($"Stays on its own item ({piece.Id})", !_moves.ContainsKey(piece.Key)))
-                Move(piece, null);
-        }
-
+        if (Im.Selectable($"Stays on its own item ({piece.Id})", !_moves.ContainsKey(piece.Key)))
+            Stay(piece);
         var search = _itemSearch.Trim();
-        var found = game.ItemsFor(slot).Where(i => (i.Id != piece.Id || _slots.ContainsKey(piece.Key)) && (search.Length == 0 || i.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || i.Id.Contains(search, StringComparison.OrdinalIgnoreCase)))
-            .Where(i => !use.OnlyFree || UsedBy(piece, slot, i.Id).Count == 0).Take(MaxFound + 1).ToList();
-        foreach (var (name, id) in found.Take(MaxFound))
+        var found = FoundFor(piece);
+        var worn = WornAs(piece) is var w && IsRing(w) ? "rir" : w;
+        foreach (var (slot, name, id) in found.Take(MaxFound))
         {
-            using var item = Im.Id.Push(id);
+            using var item = Im.Id.Push($"{slot}{id}");
+            var kind = slot == "rir" ? "Ring" : NameOf(slot);
             var names = name.Split(", ");
             var first = search.Length == 0 ? names[0] : names.FirstOrDefault(n => n.Contains(search, StringComparison.OrdinalIgnoreCase)) ?? names[0];
             var by = UsedBy(piece, slot, id);
-            if (Im.Selectable($"{first}{(names.Length > 1 ? $" +{names.Length - 1} more" : string.Empty)} ({id}){(by.Count > 0 ? "  - in use" : string.Empty)}", _moves.GetValueOrDefault(piece.Key).Id == id))
-                Move(piece, (id, first));
+            if (Im.Selectable($"{kind}: {first}{(names.Length > 1 ? $" +{names.Length - 1} more" : string.Empty)} ({id}){(by.Count > 0 ? "  - in use" : string.Empty)}", slot == worn && _moves.GetValueOrDefault(piece.Key).Id == id))
+                PutOn(piece, (slot, name, id), first);
             var tip = (names.Length > 1 ? $"These items look the same, so the piece shows on all of them:\n{string.Join("\n", names.Take(15))}{(names.Length > 15 ? $"\nand {names.Length - 15} more" : string.Empty)}\n" : string.Empty)
                 + (by.Count > 0 ? $"Changed already by:\n{string.Join("\n", by.Take(8))}{(by.Count > 8 ? $"\nand {by.Count - 8} more" : string.Empty)}" : string.Empty);
             if (tip.Length > 0)

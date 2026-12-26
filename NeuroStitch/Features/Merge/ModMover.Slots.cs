@@ -43,9 +43,13 @@ public static partial class ModMover
     [GeneratedRegex(@"mt_c\d{4}b\d{4}", RegexOptions.IgnoreCase)]
     private static partial Regex SkinRegex();
 
-    /// <summary>The name a part has in another slot.</summary>
+    // The game does not hide parts of glasses, but Penumbra does for names that start like this. The letter of the part comes after it.
+    private const string GlassesPart = "atrx_neuro_";
+    private const string RedrawHint = "On glasses: redraw yourself after changing this (/penumbra redraw self).";
+
+    /// <summary>The name a part has in another slot, "gls" for glasses.</summary>
     private static string PartOn(string attribute, string slot)
-        => PartRegex().Replace(attribute, $"atr_{slot switch { "met" => 'm', "top" => 't', "glv" => 'g', "dwn" => 'd', "sho" => 's', "ear" => 'e', "nek" => 'n', "wrs" => 'w', _ => 'r' }}v_");
+        => slot == "gls" ? PartRegex().Replace(attribute, GlassesPart) : PartRegex().Replace(attribute, $"atr_{slot switch { "met" => 'm', "top" => 't', "glv" => 'g', "dwn" => 'd', "sho" => 's', "ear" => 'e', "nek" => 'n', "wrs" => 'w', _ => 'r' }}v_");
 
     /// <summary>
     /// The model for another slot. The parts of toggles get the names of that slot. Parts that the game itself hides, such as a collar under a helmet,
@@ -147,14 +151,72 @@ public static partial class ModMover
                         continue;
 
                     var place = $"slots\\{slot}\\{relative}";
-                    _forSlot[place] = (source, model => ForSlot(model, slot, clothes));
+                    _forSlot[place] = (source, model => ForSlot(model, IsGlassesId(to) ? "gls" : slot, clothes));
                     file.Value = place;
                 }
             }
 
+            if (IsGlassesId(to))
+                PartsOnGlasses(int.Parse(to[1..]));
             if (!clothes && _materials[piece.Key].Any(SkinRegex().IsMatch))
                 _notes.Add($"{ModModels.SlotName(piece.Key)}: its bits of skin are left out, as skin only works on clothes. Your own body shows there.");
         }
+
+        /// <summary>
+        /// Lets toggles work on glasses. The game has a number that says which parts of an item show, but does not look at it for glasses.
+        /// So wherever the mod says that number, the same is said about each part by its name.
+        /// </summary>
+        private void PartsOnGlasses(int id)
+        {
+            foreach (var group in ((JArray)_meta["Groups"]!).OfType<JObject>().Where(g => (string?)g["Type"] == "Imc" && g["Identifier"] is JObject what && AboutGlasses(what, id)).ToList())
+            {
+                if (AsCombinations(group, "Equipment", id, ["Head"], $"chara/equipment/e{id:D4}/model/c0101e{id:D4}_met.mdl") is not { } list)
+                {
+                    _notes.Add($"The toggles in \"{(string?)group["Name"]}\" do not work on glasses.");
+                    continue;
+                }
+
+                group.Replace(list);
+                _data.AddRange(((JArray)list["Containers"]!).OfType<JObject>());
+            }
+
+            var said = _data.Select(d => (Data: d, Mask: Changes(d).Where(c => (string?)c["Type"] == "Imc" && c["Manipulation"] is JObject what && AboutGlasses(what, id))
+                .Select(c => Number(c["Manipulation"]!["Entry"]?["AttributeMask"])).DefaultIfEmpty(-1).First())).Where(d => d.Mask >= 0).ToList();
+            var hidden = said.Aggregate(0, (all, d) => all | ~d.Mask & 1023);
+            foreach (var (data, mask) in said)
+            {
+                for (var part = 0; part < 10; part++)
+                {
+                    if ((hidden >> part & 1) != 0)
+                        Told(data).Add(new JObject
+                        {
+                            ["Type"] = "Atr",
+                            ["Manipulation"] = new JObject { ["Slot"] = "Glasses", ["Id"] = id, ["Attribute"] = $"{GlassesPart}{(char)('a' + part)}", ["Entry"] = (mask >> part & 1) != 0 },
+                        });
+                }
+            }
+        }
+
+        /// <summary>The game never shows a hidden part of glasses again until the character is drawn anew, so every list that hides parts says so.</summary>
+        private void HintRedraw()
+        {
+            var any = false;
+            foreach (var group in ((JArray)_meta["Groups"]!).OfType<JObject>())
+            {
+                var parts = new[] { "Options", "Containers" }.SelectMany(k => (group[k] as JArray)?.OfType<JObject>() ?? []).SelectMany(o => (o["Manipulations"] as JArray)?.OfType<JObject>() ?? []);
+                if (!parts.Any(c => (string?)c["Type"] == "Atr" && (string?)c["Manipulation"]?["Slot"] == "Glasses") || ((string?)group["Description"] ?? string.Empty).Contains(RedrawHint))
+                    continue;
+
+                any = true;
+                group["Description"] = $"{(string?)group["Description"]}\n{RedrawHint}".Trim();
+            }
+
+            if (any)
+                _notes.Add(RedrawHint);
+        }
+
+        private static bool AboutGlasses(JObject what, int id)
+            => (string?)what["ObjectType"] == "Equipment" && Number(what["PrimaryId"]) == id && (string?)what["EquipSlot"] == "Head";
 
         /// <summary>What clothes in a new slot hide on the body: nothing. Hats also show on races where the game leaves most of them out.</summary>
         private static JObject HidesNothing(string slot, int id)
