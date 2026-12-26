@@ -10,10 +10,13 @@ public static class NeuroNews
 
     public const string Battle = "battle_idles";
 
+    public const string Hands = "ring_hands";
+
     private static readonly (string Id, MainWindow.Page Page)[] All =
     [
         (Motion, MainWindow.Page.Emotes),
         (Battle, MainWindow.Page.Emotes),
+        (Hands, MainWindow.Page.Change),
     ];
 
     public static bool IsNew(string id)

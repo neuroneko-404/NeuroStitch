@@ -27,11 +27,16 @@ public static partial class ModMover
 
         public string Slot
             => Key[6..];
+
+        /// <summary>Whether it is a ring, which can go on either hand.</summary>
+        public bool IsRing
+            => Slot is "rir" or "ril";
     }
 
     /// <param name="Moves">The new item for each piece that moves, such as e0052.</param>
     /// <param name="Races">The races it has to work for too.</param>
-    public sealed record Wish(IReadOnlyDictionary<string, string> Moves, IReadOnlyCollection<ushort> Races);
+    /// <param name="Hands">The hands for each ring that changes hands, by the key of the piece. A ring that is not in it stays on its own.</param>
+    public sealed record Wish(IReadOnlyDictionary<string, string> Moves, IReadOnlyCollection<ushort> Races, IReadOnlyDictionary<string, Hands>? Hands = null);
 
     /// <param name="Read">Reads a file of the game.</param>
     /// <param name="InGame">Whether the game has a file.</param>
@@ -184,11 +189,12 @@ public static partial class ModMover
     /// Why these moves can not be done together, said simply, or empty if they can. Ask this before <see cref="Make"/>.
     /// </summary>
     /// <param name="moves">The new item for each piece that moves, by the key of the piece.</param>
-    public static string Clash(IReadOnlyList<Piece> pieces, IReadOnlyDictionary<string, string> moves)
+    /// <param name="hands">The hands for each ring that changes hands.</param>
+    public static string Clash(IReadOnlyList<Piece> pieces, IReadOnlyDictionary<string, string> moves, IReadOnlyDictionary<string, Hands>? hands = null)
     {
         string To(Piece piece)
             => moves.GetValueOrDefault(piece.Key, piece.Id);
-        if (pieces.GroupBy(p => $"{To(p)}_{p.Slot}").FirstOrDefault(g => g.Count() > 1) is { } same)
+        if (pieces.SelectMany(p => SlotsOf(p, hands).Select(slot => (Piece: p, Slot: slot))).GroupBy(p => $"{To(p.Piece)}_{p.Slot}", p => p.Piece).FirstOrDefault(g => g.Count() > 1) is { } same)
             return $"Two pieces would land on the same item ({To(same.First())}), and the game can only show one of them. Pick another item for one.";
 
         return Order(pieces.Where(p => To(p) != p.Id).GroupBy(p => p.Id).ToDictionary(g => g.Key, g => g.Select(To).ToHashSet())) == null
@@ -293,7 +299,7 @@ public static partial class ModMover
     /// Makes one plan. The steps are in <see cref="Make"/>: move the items, keep textures that others still use, add the races, and collect the files.
     /// It changes its own copy of the options of the mod (<c>_meta</c>), never the mod itself.
     /// </summary>
-    private sealed class Work
+    private sealed partial class Work
     {
         private readonly string _folder;
         private readonly Wish _wish;
@@ -362,7 +368,7 @@ public static partial class ModMover
             foreach (var piece in _keptOf.Where(k => _movedOf.ContainsKey(k.Key)).SelectMany(k => k.Value))
                 _materials[piece.Key] = MaterialsOf(piece);
 
-            if (Clash(_pieces, _wish.Moves) is { Length: > 0 } clash)
+            if (Clash(_pieces, _wish.Moves, _wish.Hands) is { Length: > 0 } clash)
                 throw new InvalidOperationException(clash);
 
             foreach (var id in Order(_movedOf.ToDictionary(m => m.Key, m => m.Value.Select(To).ToHashSet()))!)
@@ -370,6 +376,8 @@ public static partial class ModMover
             KeepShared();
             foreach (var piece in _pieces)
                 AddRaces(piece);
+            foreach (var piece in _pieces)
+                SetHands(piece);
             return Finish(name);
         }
 
@@ -620,12 +628,7 @@ public static partial class ModMover
             var variant = said.Select(w => Number(w["Variant"])).Where(v => v > 0).DefaultIfEmpty(1).Min();
             var colors = StitchWriter.Entries(newPath, Read).Select(e => e.Variant).DefaultIfEmpty(1).ToList();
             var first = own.Where(e => e.Variant == variant).Concat(own.Where(e => e.Variant == 1)).Concat(own).Select(e => e.Entry).FirstOrDefault();
-            var sound = first == null ? 0 : BitConverter.ToUInt16(first, 2);
-            var entry = new JObject
-            {
-                ["MaterialId"] = first?[0] ?? 1, ["DecalId"] = first?[1] ?? 0, ["VfxId"] = first?[4] ?? 0, ["MaterialAnimationId"] = first?[5] ?? 0,
-                ["AttributeMask"] = first == null ? 1023 : sound & 1023, ["SoundId"] = sound >> 10,
-            };
+            var entry = ImcEntry(first);
 
             // The mod can have its materials in another folder than the one the game would look in for this color.
             var folders = _data.SelectMany(d => Entries(d, "Files").Concat(Entries(d, "FileSwaps"))).Select(f => Norm(f.Name))
@@ -700,6 +703,17 @@ public static partial class ModMover
             }
 
             _always["Manipulations"] = new JArray(LastOfEach(Told(_always)));
+        }
+
+        /// <summary>What the game has for one color of an item, the way Penumbra writes it. Without bytes everything of the model shows.</summary>
+        private static JObject ImcEntry(byte[]? entry)
+        {
+            var sound = entry == null ? 0 : BitConverter.ToUInt16(entry, 2);
+            return new JObject
+            {
+                ["MaterialId"] = entry?[0] ?? 1, ["DecalId"] = entry?[1] ?? 0, ["VfxId"] = entry?[4] ?? 0, ["MaterialAnimationId"] = entry?[5] ?? 0,
+                ["AttributeMask"] = entry == null ? 1023 : sound & 1023, ["SoundId"] = sound >> 10,
+            };
         }
 
         /// <summary>Only the last of changes that are about the same thing.</summary>
@@ -800,9 +814,25 @@ public static partial class ModMover
             }
 
             var (slot, id) = ModModels.TargetOf(key)!.Value;
+            TellRaces(slot, id, races, moved ? AllRaces.Select(r => r.Race) : _wish.Races);
+
+            // The game leaves out most hats for these two, also when there is a model.
+            if (slot == "Head" && !ModModels.IsGlasses(key))
+            {
+                var show = _wish.Races.Aggregate((EqpEntry)0, (e, r) => e | (r is 1501 or 1601 ? EqpEntry.HeadShowHrothgarHat : r is 1701 or 1801 ? EqpEntry.HeadShowVieraHat : 0));
+                if (show != 0)
+                    ShowHat(id, (ulong)show);
+            }
+        }
+
+        /// <summary>Tells the game which races have a model of their own on an item, and which borrow one.</summary>
+        /// <param name="races">The races there is a model for.</param>
+        /// <param name="about">The races to tell it about.</param>
+        private void TellRaces(string slot, int id, HashSet<ushort> races, IEnumerable<ushort> about)
+        {
             var both = slot switch { "Head" or "Ears" => 3, "Body" or "Neck" => 12, "Hands" or "Wrists" => 48, "Legs" or "RFinger" => 192, _ => 768 };
             var told = new Dictionary<ushort, int>();
-            foreach (var race in moved ? AllRaces.Select(r => r.Race) : _wish.Races)
+            foreach (var race in about)
             {
                 // Every race on the way to the one that has a model has none of its own.
                 var way = ((GenderRace)race).Dependencies().Select(r => (ushort)r).ToList();
@@ -835,14 +865,6 @@ public static partial class ModMover
                         ["Manipulation"] = new JObject { ["Gender"] = gender.ToString(), ["Race"] = model.ToString(), ["SetId"] = id, ["Slot"] = slot, ["Entry"] = entry },
                     });
                 }
-            }
-
-            // The game leaves out most hats for these two, also when there is a model.
-            if (slot == "Head" && !ModModels.IsGlasses(key))
-            {
-                var show = _wish.Races.Aggregate((EqpEntry)0, (e, r) => e | (r is 1501 or 1601 ? EqpEntry.HeadShowHrothgarHat : r is 1701 or 1801 ? EqpEntry.HeadShowVieraHat : 0));
-                if (show != 0)
-                    ShowHat(id, (ulong)show);
             }
         }
 

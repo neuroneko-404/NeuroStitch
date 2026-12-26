@@ -21,6 +21,9 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
     private List<ModMover.Piece> _pieces = [];
     private readonly Dictionary<string, (string Id, string Name)> _moves = [];
     private readonly HashSet<ushort> _races = [];
+
+    // Only rings that change hands are in here.
+    private readonly Dictionary<string, ModMover.Hands> _hands = [];
     private string _open = string.Empty;
     private string _itemSearch = string.Empty;
     private string _name = string.Empty;
@@ -124,6 +127,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
     {
         (_mod, _pieces, _open, _name, _message, _canTurnOff) = (mod, [], string.Empty, string.Empty, string.Empty, false);
         _moves.Clear();
+        _hands.Clear();
         _races.Clear();
         try
         {
@@ -155,12 +159,58 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
             using var id = Im.Id.Push(piece.Key);
             var slot = SlotOf(piece);
             var moved = _moves.TryGetValue(piece.Key, out var to);
-            if (NeuroStyle.Button($"{ModModels.SlotName(piece.Key)}: {(moved ? to.Name : $"stays on {ItemName(slot, piece.Id)}")}", "piece", moved ? NeuroStyle.Selected : NeuroStyle.Choice, Wide with { Y = 0 }))
+            if (NeuroStyle.Button($"{PieceName(piece)}: {(moved ? to.Name : $"stays on {ItemName(slot, piece.Id)}")}", "piece", moved ? NeuroStyle.Selected : NeuroStyle.Choice, Wide with { Y = 0 }))
                 (_open, _itemSearch) = (_open == piece.Key ? string.Empty : piece.Key, string.Empty);
+            if (CanSwitchHands(piece))
+                DrawHands(piece);
             if (_open == piece.Key)
                 DrawPicker(piece, slot);
         }
     }
+
+    /// <summary>A mod with a ring for each hand of the same item covers both already.</summary>
+    private bool CanSwitchHands(ModMover.Piece piece)
+        => piece.IsRing && !_pieces.Any(p => p.IsRing && p.Id == piece.Id && p.Key != piece.Key);
+
+    private ModMover.Hands HandsOf(ModMover.Piece piece)
+        => _hands.GetValueOrDefault(piece.Key, ModMover.OwnHand(piece));
+
+    /// <summary>The name of the slot, and for a ring the hands it will be on.</summary>
+    private string PieceName(ModMover.Piece piece)
+        => !_hands.TryGetValue(piece.Key, out var hands) ? ModModels.SlotName(piece.Key)
+            : hands switch { ModMover.Hands.Right => "Right ring", ModMover.Hands.Left => "Left ring", _ => "Both rings" };
+
+    /// <summary>For a ring: on which hand you can wear it.</summary>
+    private void DrawHands(ModMover.Piece piece)
+    {
+        if (NeuroNews.IsNew(NeuroNews.Hands))
+        {
+            Im.Text("NEW"u8, NeuroStyle.Peach);
+            Im.Line.Same();
+        }
+
+        NeuroStyle.Note("Wear it as:");
+        var gap = Im.Style.ItemSpacing.X;
+        var size = new Vector2(MathF.Max(1f, (Im.ContentRegion.Available.X - 2f * gap) / 3f), 0f);
+        var now = HandsOf(piece);
+        foreach (var (hands, label) in ((ModMover.Hands, string)[])[(ModMover.Hands.Right, "Right ring"), (ModMover.Hands.Left, "Left ring"), (ModMover.Hands.Both, "Both")])
+        {
+            if (hands != ModMover.Hands.Right)
+                Im.Line.Same();
+            if (!NeuroStyle.Button(label, $"hands{(int)hands}", now == hands ? NeuroStyle.Selected : NeuroStyle.Choice, size))
+                continue;
+
+            if (hands == ModMover.OwnHand(piece))
+                _hands.Remove(piece.Key);
+            else
+                _hands[piece.Key] = hands;
+            _message = string.Empty;
+        }
+    }
+
+    /// <summary>The mods that change an item already, on any hand this piece will be on.</summary>
+    private List<string> UsedBy(ModMover.Piece piece, string slot, string id)
+        => piece.IsRing ? ModMover.SlotsOf(piece, _hands).SelectMany(s => use.By(id, s)).Distinct().ToList() : use.By(id, slot).ToList();
 
     /// <summary>The items of the game a piece can go to.</summary>
     private void DrawPicker(ModMover.Piece piece, string slot)
@@ -182,13 +232,13 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
             Move(piece, null);
         var search = _itemSearch.Trim();
         var found = game.ItemsFor(slot).Where(i => i.Id != piece.Id && (search.Length == 0 || i.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || i.Id.Contains(search, StringComparison.OrdinalIgnoreCase)))
-            .Where(i => !use.OnlyFree || use.By(i.Id, slot).Count == 0).Take(MaxFound + 1).ToList();
+            .Where(i => !use.OnlyFree || UsedBy(piece, slot, i.Id).Count == 0).Take(MaxFound + 1).ToList();
         foreach (var (name, id) in found.Take(MaxFound))
         {
             using var item = Im.Id.Push(id);
             var names = name.Split(", ");
             var first = search.Length == 0 ? names[0] : names.FirstOrDefault(n => n.Contains(search, StringComparison.OrdinalIgnoreCase)) ?? names[0];
-            var by = use.By(id, slot);
+            var by = UsedBy(piece, slot, id);
             if (Im.Selectable($"{first}{(names.Length > 1 ? $" +{names.Length - 1} more" : string.Empty)} ({id}){(by.Count > 0 ? "  - in use" : string.Empty)}", _moves.GetValueOrDefault(piece.Key).Id == id))
                 Move(piece, (id, first));
             var tip = (names.Length > 1 ? $"These items look the same, so the piece shows on all of them:\n{string.Join("\n", names.Take(15))}{(names.Length > 15 ? $"\nand {names.Length - 15} more" : string.Empty)}\n" : string.Empty)
@@ -255,16 +305,20 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
     }
 
     private string AutoName
-        => $"{_mod?.Name} ({string.Join(", ", _moves.Values.Select(m => m.Name).Distinct().Take(1).Concat(_races.Count switch { 0 => [], 1 => [ModMover.AllRaces.First(r => _races.Contains(r.Race)).Name.Split(',')[0]], _ => ["more races"] }))})";
+        => $"{_mod?.Name} ({string.Join(", ", _moves.Values.Select(m => m.Name).Distinct().Take(1).Concat(HandsName).Concat(_races.Count switch { 0 => [], 1 => [ModMover.AllRaces.First(r => _races.Contains(r.Race)).Name.Split(',')[0]], _ => ["more races"] }))})";
+
+    /// <summary>What changed about the hands, for the name of the new mod.</summary>
+    private IEnumerable<string> HandsName
+        => _hands.Values.Distinct().Take(1).Select(h => h switch { ModMover.Hands.Right => "right ring", ModMover.Hands.Left => "left ring", _ => "both rings" });
 
     /// <summary>Step 3: the name, how big it becomes, and the button.</summary>
     private void DrawMake()
     {
         NeuroStyle.Section("3. Make it", string.Empty, NeuroStyle.Choice);
-        var clash = ModMover.Clash(_pieces, _moves.ToDictionary(m => m.Key, m => m.Value.Id));
+        var clash = ModMover.Clash(_pieces, _moves.ToDictionary(m => m.Key, m => m.Value.Id), _hands);
         if (clash.Length > 0)
             NeuroStyle.Problem(clash);
-        var ready = clash.Length == 0 && (_moves.Count > 0 || _races.Count > 0);
+        var ready = clash.Length == 0 && (_moves.Count > 0 || _races.Count > 0 || _hands.Count > 0);
         if (ready)
         {
             var name = _name.Length > 0 ? _name : AutoName;
@@ -278,7 +332,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
 
         using (Im.Disabled(!ready))
         {
-            if (NeuroStyle.Button(_making != null ? "Making it..." : ready ? "Make the new mod" : clash.Length > 0 ? "Pick another item first" : "Pick an item or a race first", "makechange", NeuroStyle.Action, Wide))
+            if (NeuroStyle.Button(_making != null ? "Making it..." : ready ? "Make the new mod" : clash.Length > 0 ? "Pick another item first" : _pieces.Any(CanSwitchHands) ? "Pick an item, a hand or a race first" : "Pick an item or a race first", "makechange", NeuroStyle.Action, Wide))
                 Make((_name.Length > 0 ? _name : AutoName).Trim());
         }
         CtrlHelper.AddHoverText("Makes a new mod and puts it in Penumbra, with the options you have chosen now.\nYour old mod is not changed.");
@@ -304,7 +358,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
 
             var root = live.ModRoot;
             var source = live.SourceOf(root, mod.Folder, mod.Name);
-            var wish = new ModMover.Wish(_moves.ToDictionary(m => m.Key, m => m.Value.Id), _races.ToList());
+            var wish = new ModMover.Wish(_moves.ToDictionary(m => m.Key, m => m.Value.Id), _races.ToList(), _hands.ToDictionary());
             (_message, _canTurnOff) = (string.Empty, false);
             _making = Task.Run(() =>
             {
