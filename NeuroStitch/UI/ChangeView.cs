@@ -53,7 +53,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
     private static Vector2 Wide
         => new(MathF.Max(Im.ContentRegion.Available.X, 1f), NeuroStyle.TallButton);
 
-    /// <summary>First the list of mods, and once one is picked the three steps.</summary>
+    /// <summary>First the list of mods, and once one is picked the other steps.</summary>
     public void Draw()
     {
         TakeResult();
@@ -95,13 +95,13 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
             return;
         }
 
-        NeuroStyle.Section(mod.Name, string.Empty, NeuroStyle.Selected);
+        NeuroStyle.Section($"1. Which mod: {mod.Name}", string.Empty, NeuroStyle.Selected);
     }
 
-    /// <summary>The mods to pick from, with a search.</summary>
+    /// <summary>Step 1: the mods to pick from, with a search.</summary>
     private void DrawList()
     {
-        NeuroStyle.Section("Click a mod", string.Empty, NeuroStyle.Choice);
+        NeuroStyle.Section("1. Which mod", "Click the mod you want to change.", NeuroStyle.Choice);
         Im.Item.SetNextWidthFull();
         Im.Input.Text("##searchchange"u8, ref _search, "Search your mods..."u8, maxLength: 64);
         using var list = Im.Child.Begin("changelist"u8, new Vector2(0, MathF.Max(200f * ImGuiHelpers.GlobalScale, Im.ContentRegion.Available.Y)), true);
@@ -176,10 +176,11 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
     private string ItemName(string slot, string id)
         => game.ItemsFor(slot).FirstOrDefault(i => i.Id == id).Name is { Length: > 0 } name ? name.Split(", ") is var names && names.Length > 1 ? $"{names[0]} +{names.Length - 1} more" : name : id;
 
-    /// <summary>Step 1: a button for each piece, that opens the list of items below it.</summary>
+    /// <summary>Step 2: a button for each piece, that opens the list of items below it.</summary>
     private void DrawItems()
     {
-        NeuroStyle.Section("1. Which item", "Click a piece to put it on another item, or pick another slot for it. Skip this if you only want more races.", NeuroStyle.Choice);
+        NeuroStyle.Section("2. Onto what", _pieces.Count > 1 ? "Click a piece, pick what you want to wear it as, then the item. Skip this if you only want more races."
+            : "Pick what you want to wear it as, then the item. Skip this if you only want more races.", NeuroStyle.Choice);
         foreach (var piece in _pieces)
         {
             using var id = Im.Id.Push(piece.Key);
@@ -339,10 +340,16 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
         _message = string.Empty;
     }
 
-    /// <summary>Step 2: female on the left, male on the right.</summary>
+    /// <summary>Step 3: female on the left, male on the right. Only one line if the mod works for all of them.</summary>
     private void DrawRaces()
     {
-        NeuroStyle.Section("2. Which races", "Tick the ones it has to work for too. Skip this if it is fine already.", NeuroStyle.Choice);
+        if (ModMover.AllRaces.All(r => _pieces.All(p => ModMover.Fits(p, r.Race))))
+        {
+            NeuroStyle.Section("3. Which races", "It works for every race already, so there is nothing to do here.", NeuroStyle.Choice);
+            return;
+        }
+
+        NeuroStyle.Section("3. Which races", "Tick the ones it has to work for too. Skip this if it is fine already.", NeuroStyle.Choice);
         var half = ModMover.AllRaces.Length / 2;
         var column = MathF.Max(1f, Im.ContentRegion.Available.X * 0.5f);
         for (var i = 0; i < half; i++)
@@ -380,10 +387,10 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
     private IEnumerable<string> HandsName
         => _hands.Values.Distinct().Take(1).Select(h => h switch { ModMover.Hands.Right => "right ring", ModMover.Hands.Left => "left ring", _ => "both rings" });
 
-    /// <summary>Step 3: the name, how big it becomes, and the button.</summary>
+    /// <summary>Step 4: the name, how big it becomes, and the button.</summary>
     private void DrawMake()
     {
-        NeuroStyle.Section("3. Make it", string.Empty, NeuroStyle.Choice);
+        NeuroStyle.Section("4. Make it", string.Empty, NeuroStyle.Choice);
         var clash = ModMover.Clash(_pieces, _moves.ToDictionary(m => m.Key, m => m.Value.Id), _hands, _slots);
         if (clash.Length > 0)
             NeuroStyle.Problem(clash);
@@ -402,7 +409,7 @@ public sealed class ChangeView(MergeLive live, SculptLive game, ItemUse use, Log
 
         using (Im.Disabled(!ready))
         {
-            if (NeuroStyle.Button(_making != null ? "Making it..." : ready ? "Make the new mod" : clash.Length > 0 ? "Pick another item first" : pick ? "Pick an item for the new slot first" : "Pick an item, a slot or a race first", "makechange", NeuroStyle.Action, Wide))
+            if (NeuroStyle.Button(_making != null ? "Making it..." : ready ? "Make the new mod" : clash.Length > 0 ? "Pick another item first" : pick ? "Pick an item for the new slot first" : ModMover.AllRaces.All(r => _pieces.All(p => ModMover.Fits(p, r.Race))) ? "Pick onto what first (step 2)" : "Pick onto what (step 2) or a race (step 3) first", "makechange", NeuroStyle.Action, Wide))
                 Make((_name.Length > 0 ? _name : AutoName).Trim());
         }
         CtrlHelper.AddHoverText("Makes a new mod and puts it in Penumbra, with the options you have chosen now.\nYour old mod is not changed.");
