@@ -46,6 +46,13 @@ public sealed class PluginConfiguration
         /// <summary>The studio box behind the body: 0 the plugin's dark, 5 grey that gets darker downwards, 6 purple night, 7 pink to blue. Other numbers show the dark one. Only in the dev build.</summary>
         public int Studio { get; set; }
 
+        /// <summary>Keep the dark look of the plugin, whatever theme Dalamud has. Off: follow that theme.</summary>
+        public bool OwnColors
+        {
+            get => NeuroTheme.OwnColors;
+            set => NeuroTheme.OwnColors = value;
+        }
+
         /// <summary>Delete buttons work on the first click.</summary>
         public bool DeleteWithoutAsking
         {

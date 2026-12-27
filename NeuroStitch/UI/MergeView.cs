@@ -395,7 +395,7 @@ public sealed class MergeView(MergeLive live, Logger logger)
 
                     foreach (var option in options)
                     {
-                        using var color = Im.Color.Push(ImGuiColor.Text, added.Contains(option) ? NeuroStyle.Selected : new Vector4(0.62f, 0.60f, 0.70f, 1f));
+                        using var color = Im.Color.Push(ImGuiColor.Text, added.Contains(option) ? NeuroStyle.Selected : NeuroTheme.Soft);
                         Im.TextWrapped($"    {option}");
                     }
                 }

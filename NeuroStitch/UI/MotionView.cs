@@ -123,6 +123,7 @@ public sealed class MotionView(SculptLive live, ITextureProvider textures, Plugi
         var (min, max) = (Im.Item.Bounds.Minimum, Im.Item.Bounds.Maximum);
         Turn(Im.Item.Hovered(), Im.Item.Active);
         var dl = Im.Window.DrawList;
+        using (NeuroTheme.OnDark())
         using (dl.PushClipRect(new global::ImSharp.Rectangle(min, max), true))
         {
             configuration.DrawStudio(dl, min, max, 4f * scale);

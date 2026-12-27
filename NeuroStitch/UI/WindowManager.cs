@@ -22,6 +22,7 @@ public sealed class WindowManager : IDisposable
     ];
 
     private readonly IUiBuilder _ui;
+    private readonly WindowSystem _windows;
     private readonly ICommandManager _commands;
     private readonly MainWindow _window;
 
@@ -30,6 +31,10 @@ public sealed class WindowManager : IDisposable
     {
         (_ui, _commands, _window) = (ui, commands, window);
         windows.AddWindow(window);
+        // Draw the windows from here, so the own colors can go around them.
+        _windows = windows;
+        windows.Dispose();
+        ui.Draw += Draw;
         ui.OpenMainUi += window.Toggle;
         ui.OpenConfigUi += window.OpenSettings;
         commands.AddHandler(Commands[0], new CommandInfo(OnCommand)
@@ -55,8 +60,18 @@ public sealed class WindowManager : IDisposable
         _window.Toggle();
     }
 
+    private void Draw()
+    {
+        if (!ImSharpConfiguration.IsInitialized)
+            return;
+
+        using var colors = NeuroTheme.Push();
+        ((Dalamud.Interface.Windowing.WindowSystem)_windows).Draw();
+    }
+
     public void Dispose()
     {
+        _ui.Draw -= Draw;
         foreach (var command in Commands)
             _commands.RemoveHandler(command);
         _ui.OpenMainUi -= _window.Toggle;

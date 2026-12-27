@@ -8,18 +8,25 @@ namespace NeuroStitch.UI;
 public static class NeuroStyle
 {
     // Soft pastels, as light as each other.
-    public static readonly Vector4 Selected = new(0.96f, 0.72f, 0.85f, 1f);
-    public static readonly Vector4 Choice = new(0.64f, 0.81f, 0.96f, 1f);
-    public static readonly Vector4 Clipboard = new(0.80f, 0.73f, 0.96f, 1f);
-    public static readonly Vector4 View = new(0.68f, 0.90f, 0.79f, 1f);
+    public static Vector4 Selected
+        => NeuroTheme.Accent(new(0.96f, 0.72f, 0.85f, 1f));
+    public static Vector4 Choice
+        => NeuroTheme.Accent(new(0.64f, 0.81f, 0.96f, 1f));
+    public static Vector4 Clipboard
+        => NeuroTheme.Accent(new(0.80f, 0.73f, 0.96f, 1f));
+    public static Vector4 View
+        => NeuroTheme.Accent(new(0.68f, 0.90f, 0.79f, 1f));
     // Only for what is wrong and why.
-    public static readonly Vector4 Wrong = new(1.00f, 0.42f, 0.42f, 1f);
+    public static Vector4 Wrong
+        => NeuroTheme.Accent(new(1.00f, 0.42f, 0.42f, 1f));
     public static readonly Vector4 DarkText = new(0.10f, 0.08f, 0.15f, 1f);
     /// <summary>For the one button a page is about, such as Save. Only that one is filled, so it stands out.</summary>
     public static readonly Vector4 Action = new(0.95f, 0.70f, 0.83f, 1f);
     /// <summary>Only for small icons and lines, next to the other colors.</summary>
-    public static readonly Vector4 Peach = new(1.00f, 0.80f, 0.60f, 1f);
-    public static readonly Vector4 Bright = new(0.93f, 0.92f, 0.97f, 1f);
+    public static Vector4 Peach
+        => NeuroTheme.Accent(new(1.00f, 0.80f, 0.60f, 1f));
+    public static Vector4 Bright
+        => NeuroTheme.Text;
 
     /// <summary>How see-through the pink is behind something that is picked.</summary>
     public const float PickedFill = 0.20f;
@@ -33,10 +40,10 @@ public static class NeuroStyle
     {
         // Dark and quiet. Color only shows what is picked, what the mouse is on, and the main button of a page.
         var (filled, picked) = (color == Action, color == Selected);
-        using var colors = Im.Color.Push(ImGuiColor.Button, filled ? color : picked ? color with { W = PickedFill } : new Vector4(1f, 1f, 1f, 0.06f))
+        using var colors = Im.Color.Push(ImGuiColor.Button, filled ? color : picked ? color with { W = PickedFill } : NeuroTheme.Ink(0.06f))
             .Push(ImGuiColor.ButtonHovered, filled ? Vector4.Lerp(color, Vector4.One, 0.35f) : color with { W = picked ? 0.32f : 0.18f })
             .Push(ImGuiColor.ButtonActive, filled ? color with { X = color.X * 0.85f, Y = color.Y * 0.85f, Z = color.Z * 0.85f } : color with { W = 0.42f })
-            .Push(ImGuiColor.Border, filled ? color : picked ? color with { W = 0.70f } : new Vector4(1f, 1f, 1f, 0.10f))
+            .Push(ImGuiColor.Border, filled ? color : picked ? color with { W = 0.70f } : NeuroTheme.Ink(0.10f))
             .Push(ImGuiColor.Text, TextOn(color));
         using var shape = Im.Style.Push(ImStyleSingle.FrameRounding, 6f * ImGuiHelpers.GlobalScale)
             .Push(ImStyleSingle.FrameBorderThickness, MathF.Max(1f, ImGuiHelpers.GlobalScale));
@@ -90,7 +97,7 @@ public static class NeuroStyle
         var to = start.X + right;
         var y = MathF.Round(start.Y + height * 0.5f);
         if (to > from)
-            Im.Window.DrawList.Shape.Line(new Vector2(from, y), new Vector2(to, y), new Rgba32(255, 255, 255, 30), MathF.Max(1f, scale));
+            Im.Window.DrawList.Shape.Line(new Vector2(from, y), new Vector2(to, y), NeuroTheme.InkPaint(0.12f), MathF.Max(1f, scale));
         if (explanation.Length > 0)
         {
             Im.Cursor.X += 12f * scale;
@@ -109,7 +116,7 @@ public static class NeuroStyle
         Im.Line.Spacing();
         var start = Im.Cursor.ScreenPosition;
         var size = new Vector2(MathF.Max(Im.ContentRegion.Available.X, 1f), Im.Style.FrameHeight);
-        using (Im.Color.Push(ImGuiColor.Button, new Vector4(0f, 0f, 0f, 0.28f))
+        using (Im.Color.Push(ImGuiColor.Button, NeuroTheme.Shade(0.28f))
                    .Push(ImGuiColor.ButtonHovered, color with { W = 0.14f })
                    .Push(ImGuiColor.ButtonActive, color with { W = 0.25f })
                    .Push(ImGuiColor.Border, Vector4.Zero))
@@ -134,7 +141,7 @@ public static class NeuroStyle
         var (a, b, c) = open
             ? (new Vector2(-wide, -low), new Vector2(0, low), new Vector2(wide, -low))
             : (new Vector2(-low, -wide), new Vector2(low, 0), new Vector2(-low, wide));
-        var soft = new Rgba32(190, 186, 208, 255);
+        var soft = NeuroTheme.Solid(NeuroTheme.Soft);
         shape.Line(middle + a, middle + b, soft, 1.5f * scale);
         shape.Line(middle + b, middle + c, soft, 1.5f * scale);
 
@@ -175,7 +182,7 @@ public static class NeuroStyle
         Rgba32 Paint(Vector4 c, float alpha)
             => new((byte)(c.X * 255), (byte)(c.Y * 255), (byte)(c.Z * 255), Fade(alpha));
         if (Im.Item.Hovered())
-            dl.Shape.RectangleFilled(start, start + new Vector2(width, height), Paint(Vector4.One, 0.05f), 6f * scale);
+            dl.Shape.RectangleFilled(start, start + new Vector2(width, height), Paint(NeuroTheme.Text, 0.05f), 6f * scale);
 
         dl.Text(start + new Vector2(12f * scale, pad), Paint(Bright, 1f), name);
         var tag = 22f * scale + Im.Font.CalculateSize(name).X;
@@ -185,12 +192,12 @@ public static class NeuroStyle
             dl.Text(start + new Vector2(tag + (isNew ? Im.Font.CalculateSize("NEW").X + 10f * scale : 0f), pad), Paint(View, 1f), "DEV");
         var min = start + new Vector2(width - knob.X - 10f * scale, MathF.Round((height - knob.Y) * 0.5f));
         var radius = knob.Y * 0.5f;
-        dl.Shape.RectangleFilled(min, min + knob, on ? Paint(Selected, 1f) : new Rgba32(70, 66, 84, Fade(1f)), radius);
+        dl.Shape.RectangleFilled(min, min + knob, on ? Paint(Selected, 1f) : NeuroTheme.Solid(NeuroTheme.Light ? NeuroTheme.Ink(0.28f) : new Vector4(0.27f, 0.26f, 0.33f, 1f)), radius);
         dl.Shape.CircleFilled(new Vector2(on ? min.X + knob.X - radius : min.X + radius, min.Y + radius), radius - 3f * scale, Paint(Vector4.One, 1f));
-        dl.Shape.Line(start + new Vector2(0f, height), start + new Vector2(width, height), new Rgba32(255, 255, 255, Fade(0.08f)), MathF.Max(1f, scale));
+        dl.Shape.Line(start + new Vector2(0f, height), start + new Vector2(width, height), NeuroTheme.InkPaint(0.08f), MathF.Max(1f, scale));
 
         if (explanation.Length > 0)
-            dl.Text(Im.Font.Current, Im.Font.CurrentSize, start + new Vector2(12f * scale, pad + line + 3f * scale), Paint(new Vector4(0.62f, 0.60f, 0.70f, 1f), 1f), explanation, text);
+            dl.Text(Im.Font.Current, Im.Font.CurrentSize, start + new Vector2(12f * scale, pad + line + 3f * scale), Paint(NeuroTheme.Soft, 1f), explanation, text);
 
         return changed;
     }
@@ -223,7 +230,7 @@ public static class NeuroStyle
 
     private static void Note(string text, float width)
     {
-        using var color = Im.Color.Push(ImGuiColor.Text, new Vector4(0.62f, 0.60f, 0.70f, 1f));
+        using var color = Im.Color.Push(ImGuiColor.Text, NeuroTheme.Soft);
         Im.TextWrapped(text, width);
     }
 }

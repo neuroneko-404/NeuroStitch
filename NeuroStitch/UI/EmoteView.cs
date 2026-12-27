@@ -17,7 +17,8 @@ public sealed class EmoteView(MergeLive live, SculptLive game, MotionView motion
         (EmoteMover.Kind.Doze, "Lying down"), (EmoteMover.Kind.Dance, "Dances"), (EmoteMover.Kind.Other, "Other emotes that keep going"),
     ];
 
-    private static readonly Vector4 Soft = new(0.62f, 0.60f, 0.70f, 1f);
+    private static Vector4 Soft
+        => NeuroTheme.Soft;
 
     // Every mod, also those where nothing was found. They can be picked too, for when the search missed something.
     private List<(string Folder, string Name)> _list = [];
@@ -365,7 +366,7 @@ public sealed class EmoteView(MergeLive live, SculptLive game, MotionView motion
         static Rgba32 Paint(Vector4 c, float alpha)
             => new((byte)(c.X * 255), (byte)(c.Y * 255), (byte)(c.Z * 255), (byte)(alpha * Im.Style.Alpha * 255));
         if (Im.Item.Hovered() || _mod?.Folder == mod.Folder)
-            dl.Shape.RectangleFilled(start, start + size, Paint(Vector4.One, 0.07f), 5f * scale);
+            dl.Shape.RectangleFilled(start, start + size, Paint(NeuroTheme.Text, 0.07f), 5f * scale);
         var y = MathF.Round((size.Y - Im.Style.TextHeight) * 0.5f);
         var middle = MathF.Round(size.X * 0.45f);
         using (dl.PushClipRect(new global::ImSharp.Rectangle(start, start + new Vector2(middle - 8f * scale, size.Y)), true))

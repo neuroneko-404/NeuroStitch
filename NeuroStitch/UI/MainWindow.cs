@@ -137,7 +137,7 @@ public sealed class MainWindow : LunaWindow, IDisposable
         var bottom = Im.Cursor.Y + Im.ContentRegion.Available.Y - MenuRow - (canChange ? MenuRow + Im.Style.ItemSpacing.Y : 0f);
         if (bottom > Im.Cursor.Y)
             Im.Cursor.Y = bottom;
-        DrawPageButton(Page.Settings, FontAwesomeIcon.Cog, new Vector4(0.74f, 0.72f, 0.81f, 1f), "Settings", "Settings of Neuro Stitch.", narrow);
+        DrawPageButton(Page.Settings, FontAwesomeIcon.Cog, NeuroTheme.Soft, "Settings", "Settings of Neuro Stitch.", narrow);
         if (canChange)
             DrawMenuSize(narrow);
     }
@@ -148,7 +148,7 @@ public sealed class MainWindow : LunaWindow, IDisposable
         var (icon, name, help) = narrow
             ? (FontAwesomeIcon.AngleDoubleRight, "Show names", "Makes this menu wide again.")
             : (FontAwesomeIcon.AngleDoubleLeft, "Hide names", "Makes this menu small, so there is more room for the rest.");
-        if (!DrawMenuRow("menusize", icon, new Vector4(0.74f, 0.72f, 0.81f, 1f), name, help, false, narrow))
+        if (!DrawMenuRow("menusize", icon, NeuroTheme.Soft, name, help, false, narrow))
             return;
 
         _configuration.UISettings.SmallMenu = !narrow;
@@ -214,16 +214,16 @@ public sealed class MainWindow : LunaWindow, IDisposable
         CtrlHelper.AddHoverText(narrow ? $"{name}\n{help}" : help);
         var dl = Im.Window.DrawList;
         Rgba32 Paint(Vector4 c, float alpha)
-            => new((byte)(c.X * 255), (byte)(c.Y * 255), (byte)(c.Z * 255), (byte)(alpha * 255));
+            => new((byte)(c.X * 255), (byte)(c.Y * 255), (byte)(c.Z * 255), (byte)(Math.Clamp(c.W * alpha, 0f, 1f) * 255));
         if (open || hovered)
-            dl.Shape.RectangleFilled(start, start + size, open ? new Rgba32(0, 0, 0, 90) : Paint(Vector4.One, 0.06f), 6f * scale);
+            dl.Shape.RectangleFilled(start, start + size, open ? Paint(NeuroTheme.Shade(0.35f), 1f) : Paint(NeuroTheme.Text, 0.06f), 6f * scale);
         if (open)
             dl.Shape.RectangleFilled(start + new Vector2(0f, 6f * scale), start + new Vector2(3f * scale, size.Y - 6f * scale), Paint(color, 1f), 2f * scale);
         NeuroStyle.Icon(icon, start + new Vector2(narrow ? size.X * 0.5f : 22f * scale, size.Y * 0.5f), color);
         if (dot)
             dl.Shape.CircleFilled(start + new Vector2(size.X - (narrow ? 8f : 12f) * scale, narrow ? 9f * scale : size.Y * 0.5f), 3.5f * scale, Paint(NeuroStyle.Selected, 1f));
         if (!narrow)
-            dl.Text(start + new Vector2(42f * scale, MathF.Round((size.Y - Im.Style.TextHeight) * 0.5f)), Paint(open ? NeuroStyle.Bright : new Vector4(0.74f, 0.72f, 0.81f, 1f), 1f), name);
+            dl.Text(start + new Vector2(42f * scale, MathF.Round((size.Y - Im.Style.TextHeight) * 0.5f)), Paint(open ? NeuroStyle.Bright : NeuroTheme.Soft, 1f), name);
         return clicked;
     }
 
@@ -231,6 +231,8 @@ public sealed class MainWindow : LunaWindow, IDisposable
     private void DrawSettings()
     {
         var ui = _configuration.UISettings;
+        NeuroNews.Seen(_configuration, Page.Settings);
+        Setting("Use the plugin's own dark colors", "Off: the window follows your Dalamud theme.", ui.OwnColors, on => ui.OwnColors = on, NeuroNews.IsNew(NeuroNews.Colors));
         Setting("Open this window when the game starts", "You can always open it with /neurostitch or /nst.", ui.OpenWindowAtStart, on => ui.OpenWindowAtStart = on);
         Setting("Try on again after a restart", "What you were trying on is put on again the next time you start the game.", _configuration.Editor.ShowAfterRestart, on => _configuration.Editor.ShowAfterRestart = on);
         Setting("Delete without asking", "Delete buttons work on the first click. Off: they ask once more, which is safer.", ui.DeleteWithoutAsking, on => ui.DeleteWithoutAsking = on);

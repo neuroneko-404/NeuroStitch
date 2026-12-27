@@ -618,6 +618,7 @@ public sealed partial class ClothesView : IDisposable
         _lastMouse = mouse;
 
         var dl = Im.Window.DrawList;
+        using (NeuroTheme.OnDark())
         using (dl.PushClipRect(new global::ImSharp.Rectangle(min, max), true))
         {
             _configuration.DrawStudio(dl, min, max, 4f * scale);

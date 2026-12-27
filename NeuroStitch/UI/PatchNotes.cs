@@ -11,6 +11,7 @@ public static class PatchNotes
     /// <summary>Behind every line: the version it came in.</summary>
     public static readonly string[] Lines =
     [
+        "1.0.1: readable with every Dalamud theme, also light ones. Settings has a switch for it. (1.0.1.4)",
         "New in 1.0: the 3D views can show your mods in full color, with your skin, hair, eyes and dyes. Off at first: Settings. (1.0.0.0)",
         "A faster 3D view. It can also be drawn on your graphics card: Settings. (1.0.0.0)",
         "New backgrounds: the palette button next to the 3D view. (1.0.0.0)",
